@@ -2,6 +2,7 @@
 // com --bridge stdio vira o backend NDJSON usado pela própria TUI.
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Pi.Core.Abstractions;
 using Pi.Core.Engine;
 using Pi.Host.Bridge;
 using Pi.Host.Configuration;
@@ -50,6 +51,11 @@ await host.StartAsync();
 try
 {
     await bootstrapper.StartAsync(CancellationToken.None);
+
+    // Depois de garantir o servidor, consulta o num_ctx real do modelo; falha é silenciosa.
+    var detectedContext = await host.Services.GetRequiredService<ILlmProvider>()
+        .GetContextWindowAsync(CancellationToken.None);
+    host.Services.GetRequiredService<ContextBudgetManager>().SetModelContextLimit(detectedContext);
 
     await host.Services.GetRequiredService<AgentOrchestrator>().InitializeAsync(CancellationToken.None);
 

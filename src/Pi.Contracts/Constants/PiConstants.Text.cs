@@ -115,6 +115,10 @@ public static partial class PiConstants
             "Ollama encerrou durante a inicialização (código {ExitCode})";
         public const string LogOllamaStartupTimeout = "Ollama não respondeu em {BaseUrl} dentro de {Timeout}s";
         public const string LogOllamaStopFailure = "Não foi possível encerrar o Ollama iniciado pelo Pi";
+        public const string LogModelContextUnknown =
+            "Não foi possível consultar a janela de contexto do modelo {Model}; usando a configuração local";
+        public const string LogModelContextDetected =
+            "Janela de contexto detectada para {Model}: {Limit} tokens";
         public const string LogOllamaStarted = "Ollama iniciado em segundo plano via {Executable}";
         public const string LogSearchReadFailure = "Não foi possível ler {File}";
         public const string LogBridgeReadFailure = "Falha ao ler stdin da ponte";

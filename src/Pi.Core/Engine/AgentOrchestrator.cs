@@ -44,10 +44,15 @@ public sealed class AgentOrchestrator(
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
+        // O limite pode ter sido ajustado por /api/show após a leitura da configuração.
+        var current = Volatile.Read(ref _session);
+        var context = budget.Measure(current.Messages, string.Empty);
+        Volatile.Write(ref _session, current with { Context = context });
+
         await PublishSnapshotAsync(cancellationToken);
         await sink.PublishAsync(
             EventTypes.ContextMetrics,
-            Volatile.Read(ref _session).Context,
+            context,
             string.Empty,
             cancellationToken);
     }
@@ -123,13 +128,17 @@ public sealed class AgentOrchestrator(
         {
             var current = Volatile.Read(ref _session);
             var loaded = await sessions.GetAsync(sessionId, cancellationToken);
-            Volatile.Write(ref _session, loaded ?? SessionSnapshot.Create(
+            var session = loaded ?? SessionSnapshot.Create(
                 sessionId,
                 current.Model,
                 current.Agent,
                 current.Cwd,
                 current.Branch,
-                settings.ContextWindowTokens));
+                budget.EffectiveLimit);
+            Volatile.Write(ref _session, session with
+            {
+                Context = budget.Measure(session.Messages, string.Empty)
+            });
 
             await PublishSnapshotAsync(cancellationToken);
         }
@@ -154,7 +163,7 @@ public sealed class AgentOrchestrator(
             Volatile.Write(ref _session, current with
             {
                 Messages = [],
-                Context = new ContextUsage(0, settings.ContextWindowTokens, 0),
+                Context = budget.Measure(Array.Empty<SessionMessage>(), string.Empty),
                 UpdatedAt = DateTimeOffset.UtcNow.ToString(PiConstants.Formats.TimestampRoundtrip)
             });
             await PublishSnapshotAsync(cancellationToken);
@@ -207,6 +216,9 @@ public sealed class AgentOrchestrator(
 
             var calls = new List<LlmToolCall>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
+            var estimatedPrompt = budget.EstimateTokens(messages, definitions);
+            var actualPrompt = 0;
+            var actualEval = 0;
 
             await foreach (var chunk in provider.StreamAsync(messages, definitions, cancellationToken))
             {
@@ -222,10 +234,12 @@ public sealed class AgentOrchestrator(
 
                 if (chunk.PromptEvalCount is not null || chunk.EvalCount is not null)
                 {
-                    var used = (chunk.PromptEvalCount ?? 0) + (chunk.EvalCount ?? 0);
+                    actualPrompt = chunk.PromptEvalCount ?? actualPrompt;
+                    actualEval = chunk.EvalCount ?? actualEval;
+                    var used = actualPrompt + actualEval;
                     await sink.PublishAsync(
                         EventTypes.ContextMetrics,
-                        new ContextUsage(used, estimate.Limit, Percent(used, estimate.Limit)),
+                        new ContextUsage(used, budget.EffectiveLimit, Percent(used, budget.EffectiveLimit)),
                         correlationId,
                         cancellationToken);
                 }
@@ -239,6 +253,11 @@ public sealed class AgentOrchestrator(
                         calls.Add(call);
                     }
                 }
+            }
+
+            if (actualPrompt > 0)
+            {
+                budget.ObserveActualUsage(actualPrompt, actualEval, estimatedPrompt);
             }
 
             if (calls.Count == 0)

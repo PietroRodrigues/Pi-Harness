@@ -54,6 +54,9 @@ public static partial class PiConstants
         public const string Overwrite = "overwrite";
         public const string MaxBytes = "maxBytes";
         public const string NotFoundMarker = "not found";
+        public const string Model = "model";
+        public const string ModelInfo = "modelinfo";
+        public const string ContextLengthSuffix = ".context_length";
         public static readonly string[] PathPropertyNames = [Path, FilePath, File];
 
         public const string ReadFileDescription =

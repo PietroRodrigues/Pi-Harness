@@ -78,6 +78,7 @@ public static partial class PiConstants
         public const string Generate = "/api/generate";
         public const string Chat = "/api/chat";
         public const string Tags = "/api/tags";
+        public const string Show = "/api/show";
         public const string OllamaDownload = "https://ollama.com/download";
         public static readonly string[] LocalHosts = ["localhost", "127.0.0.1", "::1", "[::1]"];
     }

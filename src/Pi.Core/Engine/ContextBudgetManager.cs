@@ -2,6 +2,7 @@
 // Não chama o modelo: a compactação é local, previsível e auditável.
 using Pi.Contracts.Constants;
 using Pi.Contracts.Models;
+using Pi.Core.Abstractions;
 
 namespace Pi.Core.Engine;
 
@@ -10,20 +11,97 @@ public sealed record AgentSettings(
     int ContextWindowTokens,
     int MaxHistoryMessages);
 
-public sealed class ContextBudgetManager(AgentSettings settings)
+public sealed class ContextBudgetManager
 {
-    public AgentSettings Settings { get; } = settings;
+    private readonly AgentSettings _settings;
+    private double _calibrationRatio = 1.0;
+    private int _calibrationSamples;
+    private int _responseReserveTokens;
+    private int _effectiveLimit;
+
+    public ContextBudgetManager(AgentSettings settings)
+    {
+        _settings = settings;
+        _effectiveLimit = Math.Max(PiConstants.Limits.MinimumContextLimit, settings.ContextWindowTokens);
+    }
+
+    public AgentSettings Settings => _settings;
+
+    // Limite efetivo: detectado via /api/show quando disponível, configurado como fallback.
+    public int EffectiveLimit => _effectiveLimit;
 
     public int EstimateTokens(string text) =>
         Math.Max(PiConstants.Limits.MinimumTokenEstimate, text.Length / PiConstants.Limits.CharsPerToken);
 
+    public void SetModelContextLimit(int? contextTokens)
+    {
+        if (contextTokens is not { } value ||
+            value < PiConstants.Limits.MinimumModelContextTokens ||
+            value > PiConstants.Limits.MaximumModelContextTokens)
+        {
+            return;
+        }
+
+        _effectiveLimit = value;
+    }
+
+    // O contador real do Ollama corrige a heurística; o fator é suavizado para
+    // não oscilar com respostas atípicas. eval_count reserva espaço para a próxima resposta.
+    public void ObserveActualUsage(int promptTokens, int evalTokens, int estimatedPromptTokens)
+    {
+        if (promptTokens <= 0 || estimatedPromptTokens <= 0) return;
+
+        var observed = Math.Clamp(
+            (double)promptTokens / estimatedPromptTokens,
+            PiConstants.Limits.MinCalibrationRatio,
+            PiConstants.Limits.MaxCalibrationRatio);
+
+        _calibrationRatio = _calibrationSamples == 0
+            ? observed
+            : Smooth(_calibrationRatio, observed);
+        _calibrationSamples += 1;
+
+        if (evalTokens <= 0) return;
+
+        var reserve = Math.Min(_effectiveLimit * PiConstants.Limits.MaxResponseReserveRatio, evalTokens);
+        _responseReserveTokens = _responseReserveTokens == 0
+            ? (int)reserve
+            : (int)Smooth(_responseReserveTokens, reserve);
+    }
+
+    // Estimativa da requisição completa, incluindo papéis, tool calls e schemas.
+    public int EstimateTokens(
+        IReadOnlyList<LlmMessage> messages,
+        IReadOnlyList<LlmToolDefinition> tools)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        ArgumentNullException.ThrowIfNull(tools);
+
+        var length = messages.Sum(message =>
+            message.Role.Length +
+            message.Content.Length +
+            (message.ToolCallId?.Length ?? 0) +
+            (message.ToolCalls?.Sum(call =>
+                call.Name.Length +
+                call.ArgumentsJson.Length +
+                (call.Id?.Length ?? 0)) ?? 0));
+
+        length += tools.Sum(tool =>
+            tool.Name.Length + tool.Description.Length + tool.ParametersSchema.Length);
+
+        return Math.Max(
+            PiConstants.Limits.MinimumTokenEstimate,
+            (int)Math.Ceiling((double)length / PiConstants.Limits.CharsPerToken * _calibrationRatio));
+    }
+
     public ContextUsage Measure(IReadOnlyList<SessionMessage> history, string incoming)
     {
-        var used = EstimateTokens(Settings.SystemPrompt) +
-                   EstimateTokens(incoming) +
-                   history.Sum(message => EstimateTokens(message.Text));
+        var used = EstimateCalibrated(Settings.SystemPrompt) +
+                   EstimateCalibrated(incoming) +
+                   history.Sum(message => EstimateCalibrated(FullText(message))) +
+                   _responseReserveTokens;
 
-        var limit = Math.Max(PiConstants.Limits.MinimumContextLimit, Settings.ContextWindowTokens);
+        var limit = EffectiveLimit;
         return new ContextUsage(
             used,
             limit,
@@ -35,7 +113,7 @@ public sealed class ContextBudgetManager(AgentSettings settings)
     public List<SessionMessage> Compact(IReadOnlyList<SessionMessage> history, string incoming)
     {
         var blocks = NormalizeBlocks(history);
-        var limit = Math.Max(PiConstants.Limits.MinimumContextLimit, Settings.ContextWindowTokens);
+        var limit = EffectiveLimit;
 
         while (blocks.Count > 1 && Measure(Flatten(blocks), incoming).Used > limit)
         {
@@ -50,6 +128,20 @@ public sealed class ContextBudgetManager(AgentSettings settings)
 
         return Flatten(blocks);
     }
+
+    private int EstimateCalibrated(string text) =>
+        Math.Max(
+            PiConstants.Limits.MinimumTokenEstimate,
+            (int)Math.Ceiling((double)EstimateTokens(text) * _calibrationRatio));
+
+    private static double Smooth(double current, double observed) =>
+        current + (observed - current) * PiConstants.Limits.CalibrationSmoothing;
+
+    private static string FullText(SessionMessage message) =>
+        message.ToolCalls is null
+            ? message.Text
+            : message.Text + string.Concat(message.ToolCalls.Select(call =>
+                call.Name + call.ArgumentsJson + call.Id));
 
     private static List<List<SessionMessage>> NormalizeBlocks(IReadOnlyList<SessionMessage> history)
     {

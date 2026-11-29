@@ -1,5 +1,7 @@
 // Estimativa, janela de contexto e compactação determinística do histórico.
+using Pi.Contracts.Constants;
 using Pi.Contracts.Models;
+using Pi.Core.Abstractions;
 using Pi.Core.Engine;
 using Xunit;
 
@@ -27,6 +29,72 @@ public class ContextBudgetManagerTests
         Assert.True(usage.Used > 0);
         Assert.Equal(100, usage.Limit);
         Assert.InRange(usage.Percent, 0, 100);
+    }
+
+    [Fact]
+    public void SetModelContextLimit_Valido_AtualizaLimiteEfetivo()
+    {
+        var manager = new ContextBudgetManager(new AgentSettings("s", 32768, 5));
+
+        manager.SetModelContextLimit(8192);
+
+        Assert.Equal(8192, manager.EffectiveLimit);
+        Assert.Equal(8192, manager.Measure([], string.Empty).Limit);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(512)]
+    [InlineData(2_000_000)]
+    public void SetModelContextLimit_ForaDaFaixa_MantemConfigurado(int value)
+    {
+        var manager = new ContextBudgetManager(new AgentSettings("s", 32768, 5));
+
+        manager.SetModelContextLimit(value);
+
+        Assert.Equal(32768, manager.EffectiveLimit);
+    }
+
+    [Fact]
+    public void ObserveActualUsage_ContagemReal_CalibraEstimativaEReservaResposta()
+    {
+        var manager = new ContextBudgetManager(new AgentSettings("s", 32768, 5));
+        List<LlmMessage> messages = [new(PiConstants.Roles.User, "abcd")];
+
+        Assert.Equal(2, manager.EstimateTokens(messages, []));
+
+        manager.ObserveActualUsage(promptTokens: 400, evalTokens: 100, estimatedPromptTokens: 100);
+
+        // Razão real 4x (teto) e 100 tokens reservados para a próxima resposta.
+        Assert.Equal(8, manager.EstimateTokens(messages, []));
+        Assert.Equal(112, manager.Measure(
+            [SessionMessage.Create("user", "abcd")],
+            "abcd").Used);
+    }
+
+    [Fact]
+    public void EstimateTokens_Conversa_IncluiToolCallsESchemas()
+    {
+        var manager = new ContextBudgetManager(new AgentSettings("s", 32768, 5));
+        List<LlmMessage> messages =
+        [
+            new(
+                PiConstants.Roles.Assistant,
+                string.Empty,
+                ToolCalls: [new LlmToolCall("read_file", "{\"path\":\"abc\"}", "c1")])
+        ];
+        List<LlmToolDefinition> tools =
+        [
+            new("read_file", "descricao", "{\"type\":\"object\"}")
+        ];
+
+        var estimate = manager.EstimateTokens(messages, tools);
+        var withoutExtras = manager.EstimateTokens(
+            [new(PiConstants.Roles.Assistant, string.Empty)],
+            []);
+
+        Assert.True(estimate > withoutExtras);
     }
 
     [Fact]

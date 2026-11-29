@@ -20,6 +20,44 @@ public sealed class OllamaProvider(
 
     public string ModelName => settings.Model;
 
+    // /api/show devolve o num_ctx real do modelo em modelinfo.<arquitetura>.context_length.
+    // Falha de consulta nunca derruba a aplicação: o limite configurado é o fallback.
+    public async Task<int?> GetContextWindowAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var timeout = CreateTimeout(cancellationToken);
+            using var request = new HttpRequestMessage(HttpMethod.Post, PiConstants.Endpoints.Show)
+            {
+                Content = JsonContent.Create(
+                    new Dictionary<string, object?> { [PiConstants.Json.Model] = settings.Model },
+                    options: Json)
+            };
+
+            using var response = await httpClient.SendAsync(
+                request, HttpCompletionOption.ResponseContentRead, timeout.Token);
+            if (!response.IsSuccessStatusCode) return null;
+
+            var body = await response.Content.ReadAsStringAsync(timeout.Token);
+            using var document = JsonDocument.Parse(body);
+            var contextLength = ReadContextLength(document.RootElement);
+            if (contextLength is { } detected)
+            {
+                logger.LogInformation(
+                    PiConstants.Messages.LogModelContextDetected,
+                    settings.Model,
+                    detected);
+            }
+
+            return contextLength;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            logger.LogWarning(ex, PiConstants.Messages.LogModelContextUnknown, settings.Model);
+            return null;
+        }
+    }
+
     public async Task<string> SendAsync(string prompt, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
@@ -374,4 +412,34 @@ public sealed class OllamaProvider(
         root.TryGetProperty(name, out var value) && value.TryGetInt32(out var number)
             ? number
             : null;
+
+    private static int? ReadContextLength(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty(PiConstants.Json.ModelInfo, out var info) ||
+            info.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var found = false;
+        var best = 0;
+        foreach (var property in info.EnumerateObject())
+        {
+            if (!property.Name.EndsWith(PiConstants.Json.ContextLengthSuffix, StringComparison.OrdinalIgnoreCase) ||
+                !property.Value.TryGetInt32(out var value) ||
+                value <= 0)
+            {
+                continue;
+            }
+
+            if (!found || value > best)
+            {
+                best = value;
+                found = true;
+            }
+        }
+
+        return found ? best : null;
+    }
 }

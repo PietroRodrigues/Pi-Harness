@@ -57,6 +57,13 @@ public static partial class PiConstants
         public const int MinimumLineNumber = 1;
         public const int DiffContextLines = 3;
         public const int ExpectedSingleOccurrence = 1;
+        // Calibração de tokens: razão entre contagem real do Ollama e heurística local.
+        public const double MinCalibrationRatio = 0.5;
+        public const double MaxCalibrationRatio = 4.0;
+        public const double CalibrationSmoothing = 0.3;
+        public const double MaxResponseReserveRatio = 0.25;
+        public const int MinimumModelContextTokens = 1024;
+        public const int MaximumModelContextTokens = 1_000_000;
     }
 
     /// <summary>Formatos usados por ToString/string.Format.</summary>

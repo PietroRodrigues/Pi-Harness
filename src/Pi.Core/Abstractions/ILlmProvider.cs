@@ -14,6 +14,11 @@ public interface ILlmProvider
 {
     string ModelName { get; }
 
+    // Providers que expõem a janela real do modelo devolvem o valor; os demais
+    // mantêm a configuração local como fallback.
+    Task<int?> GetContextWindowAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<int?>(null);
+
     Task<string> SendAsync(string prompt, CancellationToken cancellationToken = default);
 
     IAsyncEnumerable<LlmChunk> StreamAsync(
