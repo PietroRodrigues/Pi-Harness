@@ -85,6 +85,9 @@ public static class HostConfigurationLoader
         sessions.Directory =
             Environment.GetEnvironmentVariable(PiConstants.Env.PiSessionDir) ?? sessions.Directory;
 
+        service.EndpointFile =
+            Environment.GetEnvironmentVariable(PiConstants.Env.PiHostEndpoint) ?? service.EndpointFile;
+
         if (int.TryParse(
                 Environment.GetEnvironmentVariable(PiConstants.Env.PiHostPort),
                 out var hostPort) &&

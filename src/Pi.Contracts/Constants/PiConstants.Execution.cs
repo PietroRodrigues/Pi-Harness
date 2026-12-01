@@ -17,6 +17,8 @@ public static partial class PiConstants
         public const int ShellSeconds = 15;
         public const int MinimumSeconds = 1;
         public const int ProbeSeconds = 2;
+        public const int ServiceStartupSeconds = 15;
+        public const int ServiceStopSeconds = 5;
         public const int PollMilliseconds = 250;
         public const int KillWaitMilliseconds = 2000;
         public const int GitWaitMilliseconds = 1000;

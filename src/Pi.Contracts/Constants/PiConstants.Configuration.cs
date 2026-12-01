@@ -66,6 +66,8 @@ public static partial class PiConstants
         public const string ArtifactsFolderName = "artifacts";
         public const string DebugFolderName = "debug";
         public const string HostLogFileName = "pi-host.log";
+        public const string ServiceLogFileName = "pi-service.log";
+        public const string HarnessDllFileName = "Pi.Harness.dll";
         public const string HarnessFolderName = ".pi-harness";
         public const string RuntimeFolderName = "runtime";
         public const string ServiceEndpointFileName = "host.json";
@@ -97,6 +99,7 @@ public static partial class PiConstants
         public const string OllamaWindowsExecutable = Paths.OllamaWindowsExecutableName;
         public const string WindowsExecutableSuffix = ".exe";
         public const string Bun = "bun";
+        public const string Dotnet = "dotnet";
         public const string Git = "git";
     }
 
@@ -118,7 +121,9 @@ public static partial class PiConstants
         public const string PiDebugLogDir = "PI_DEBUG_LOG_DIR";
         public const string PiWorkspace = "PI_WORKSPACE";
         public const string PiBackendDll = "PI_BACKEND_DLL";
+        public const string PiHostEndpoint = "PI_HOST_ENDPOINT";
         public const string PiHostPort = "PI_HOST_PORT";
+        public const string PiServiceStdinShutdown = "PI_SERVICE_STDIN_SHUTDOWN";
         public const string PiSkipTui = "PI_SKIP_TUI";
         public const string PiTuiInspect = "PI_TUI_INSPECT";
         public const string PiHostLog = "PI_HOST_LOG";

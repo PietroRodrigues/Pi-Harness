@@ -1,228 +1,93 @@
-// Transporte NDJSON da TUI: dono do terminal e do subprocesso Pi.Harness.
-// O stdout do backend é exclusivo do protocolo; todo diagnóstico vai para arquivo.
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
-import { existsSync } from "node:fs"
-import { join } from "node:path"
+// Fachada do transporte da TUI. Com endpoint vivo do serviço local usa socket;
+// sem endpoint (bun run isolado) inicia o backend em stdio, como antes.
+import { getFileLogger, type FileLogger } from "../telemetry/fileLogger"
+import { TEXT } from "../constants"
+import type { ProtocolMessage } from "./schema"
 import {
-  COMMANDS,
-  ENV,
-  LIMITS,
-  PATHS,
-  PROTOCOL,
-  TEXT,
-  TIME
-} from "../constants"
-import { getFileLogger, findRepoRoot, type FileLogger } from "../telemetry/fileLogger"
+  selectTransport,
+  type TopologyOptions
+} from "./topology"
 import {
-  createErrorEvent,
-  encodeCommand,
-  parseEnvelope,
-  type ProtocolMessage
-} from "./schema"
+  backendCommand,
+  StdioTransport,
+  type BackendProcessFactory
+} from "./transports/stdio"
 
 export interface BridgeHandlers {
   onEvent: (event: ProtocolMessage) => void
   onExit: (code: number | null, stderrTail: string) => void
 }
 
-export type BackendProcessFactory = (
-  backendPath: string,
-  env: NodeJS.ProcessEnv
-) => ChildProcessWithoutNullStreams
-
-// DLL do desenvolvimento roda via dotnet; EXE self-contained roda direto.
-export function backendCommand(path: string): { command: string; args: string[] } {
-  const bridgeArgs = [COMMANDS.process.bridge, COMMANDS.process.stdio]
-
-  if (path.toLowerCase().endsWith(".exe")) {
-    return { command: path, args: bridgeArgs }
-  }
-
-  return { command: COMMANDS.process.dotnet, args: [path, ...bridgeArgs] }
+export interface Transport {
+  start(): void
+  prompt(text: string, correlationId: string, sessionId?: string | null): void
+  interrupt(correlationId: string, reason?: string): void
+  decide(toolRequestId: string, approved: boolean, correlationId: string, reason?: string): void
+  switchSession(sessionId: string, correlationId: string): void
+  clear(correlationId: string): void
+  dispose(): void
 }
 
-function resolveBackendDll(): string {
-  const configured = process.env[ENV.backendDll]
-  const backendPath = configured
-    ? configured
-    : join(findRepoRoot(), ...PATHS.hostDll)
+export type TransportOptions = TopologyOptions
 
-  if (!existsSync(backendPath)) {
-    throw new Error(
-      `${TEXT.errors.backendNotFound}${backendPath}${PROTOCOL.io.newline}${TEXT.errors.buildHint}`
-    )
-  }
+export { backendCommand, StdioTransport, type BackendProcessFactory }
+export { SocketTransport, type HostEndpoint } from "./transports/socket"
+export { resolveEndpointPath, readHostEndpoint } from "./topology"
 
-  return backendPath
-}
-
-export class BridgeTransport {
-  private static readonly instances = new Set<BridgeTransport>()
-  private static hooksInstalled = false
-
-  private child: ChildProcessWithoutNullStreams | undefined
-  private buffer: string = TEXT.common.empty
-  private stderrTail: string = TEXT.common.empty
+export class BridgeTransport implements Transport {
+  private active: Transport | undefined
   private disposed = false
 
   constructor(
     private readonly handlers: BridgeHandlers,
     private readonly logger: FileLogger = getFileLogger(),
-    private readonly factory: BackendProcessFactory = (backendPath, env) => {
-      const backend = backendCommand(backendPath)
-      return spawn(backend.command, backend.args, {
-        stdio: [...PROTOCOL.io.stdio],
-        windowsHide: PROTOCOL.io.windowsHide,
-        env
-      })
-    }
-  ) {
-    BridgeTransport.installExitHooks()
-  }
+    private readonly options: TransportOptions = {}
+  ) {}
 
   start(): void {
-    if (this.child) return
+    if (this.active || this.disposed) return
 
-    const backendPath = resolveBackendDll()
-    const env = { ...process.env }
-
-    if (this.logger.enabled && !env[ENV.dotnetEnvironment]) {
-      env[ENV.dotnetEnvironment] = ENV.dotnetDevelopment
-    }
-
-    const child = this.factory(backendPath, env)
-    this.child = child
-    BridgeTransport.instances.add(this)
-    this.logger.log(TEXT.logs.backendStarted, {
-      dll: backendPath,
-      pid: child.pid,
-      debug: this.logger.enabled
+    this.active = selectTransport(this.handlers, this.logger, {
+      ...this.options,
+      onSocketUnavailable: reason => this.activateStdio(reason)
     })
-
-    child.stdout.setEncoding(PROTOCOL.io.encoding)
-    child.stderr.setEncoding(PROTOCOL.io.encoding)
-
-    child.stdout.on(PROTOCOL.io.data, chunk => this.receive(chunk))
-    child.stderr.on(PROTOCOL.io.data, chunk => {
-      this.logger.stderr(chunk)
-      this.stderrTail = (this.stderrTail + chunk).slice(-LIMITS.stderrTailChars)
-    })
-
-    child.on(PROTOCOL.io.error, error => {
-      this.logger.log(TEXT.logs.backendStartFailure, { message: error.message })
-      this.handlers.onEvent(createErrorEvent(
-        PROTOCOL.errorCodes.internal,
-        `${TEXT.errors.backendStartFailed}${error.message}`
-      ))
-    })
-
-    child.on(PROTOCOL.io.exit, (code, signal) => {
-      BridgeTransport.instances.delete(this)
-      this.logger.log(TEXT.logs.backendExited, { code, signal })
-      this.handlers.onExit(code, this.stderrTail)
-    })
+    this.active.start()
   }
 
   prompt(text: string, correlationId: string, sessionId?: string | null): void {
-    this.send(PROTOCOL.commandTypes.promptSubmit, { text, sessionId: sessionId ?? null }, correlationId)
+    this.active?.prompt(text, correlationId, sessionId)
   }
 
-  interrupt(correlationId: string, reason: string = PROTOCOL.cancelReasons.user): void {
-    this.send(PROTOCOL.commandTypes.interruptTurn, { reason }, correlationId)
+  interrupt(correlationId: string, reason?: string): void {
+    this.active?.interrupt(correlationId, reason)
   }
 
   decide(toolRequestId: string, approved: boolean, correlationId: string, reason?: string): void {
-    this.send(
-      PROTOCOL.commandTypes.toolDecision,
-      { toolRequestId, approved, reason: reason ?? null },
-      correlationId
-    )
+    this.active?.decide(toolRequestId, approved, correlationId, reason)
   }
 
   switchSession(sessionId: string, correlationId: string): void {
-    this.send(PROTOCOL.commandTypes.sessionSwitch, { sessionId }, correlationId)
+    this.active?.switchSession(sessionId, correlationId)
   }
 
   clear(correlationId: string): void {
-    this.send(PROTOCOL.commandTypes.sessionClear, { clearHistory: true }, correlationId)
+    this.active?.clear(correlationId)
   }
 
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
 
-    const child = this.child
-    if (!child || child.exitCode !== null || child.signalCode !== null) return
-
-    this.logger.log(TEXT.logs.backendStopping, { pid: child.pid })
-
-    try {
-      child.stdin.end()
-    } catch {
-      // O pipe pode já ter fechado.
-    }
-
-    try {
-      child.kill(COMMANDS.signals.terminate)
-    } catch {
-      // O processo pode já ter saído.
-    }
-
-    const timer = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) {
-        try {
-          child.kill(COMMANDS.signals.kill)
-        } catch {
-          // Nada mais a fazer.
-        }
-      }
-    }, TIME.backendKillDelayMs)
-    timer.unref?.()
+    this.active?.dispose()
+    this.active = undefined
   }
 
-  /** Alimenta o parser de NDJSON. Público também para testes com chunk dividido. */
-  receive(chunk: string): void {
-    this.buffer += chunk
+  private activateStdio(reason: string): void {
+    if (this.disposed) return
 
-    while (true) {
-      const newline = this.buffer.indexOf(PROTOCOL.io.newline)
-      if (newline < 0) break
-
-      const line = this.buffer.slice(0, newline).trim()
-      this.buffer = this.buffer.slice(newline + 1)
-
-      if (line.length === 0) continue
-
-      this.logger.ndjson(line)
-
-      try {
-        this.handlers.onEvent(parseEnvelope(line))
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        this.handlers.onEvent(
-          createErrorEvent(
-            PROTOCOL.errorCodes.invalidMessage,
-            `${TEXT.errors.invalidBackendLine}${message}`
-          )
-        )
-      }
-    }
-  }
-
-  private send(type: string, payload: unknown, correlationId: string): void {
-    const child = this.child
-    if (!child || child.exitCode !== null || this.disposed) return
-
-    this.logger.log(TEXT.logs.sending, { type, correlationId })
-    child.stdin.write(`${encodeCommand(type as never, payload, correlationId)}${PROTOCOL.io.newline}`)
-  }
-
-  private static installExitHooks(): void {
-    if (BridgeTransport.hooksInstalled) return
-    BridgeTransport.hooksInstalled = true
-
-    process.on(PROTOCOL.io.exit, () => {
-      for (const client of BridgeTransport.instances) client.dispose()
-    })
+    this.logger.log(TEXT.logs.transportFallback, { reason })
+    const stdio = new StdioTransport(this.handlers, this.logger, this.options.stdioFactory)
+    this.active = stdio
+    stdio.start()
   }
 }

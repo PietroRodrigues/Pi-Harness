@@ -141,9 +141,20 @@ if (server is not null)
         configuration.Service.EndpointPath));
 }
 
+var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+
 try
 {
     await host.StartAsync();
+
+    // Quando iniciado pelo supervisor, o serviço acompanha a vida do launcher:
+    // o EOF no stdin redirecionado pede o encerramento gracioso (remove o endpoint).
+    if (server is not null &&
+        Environment.GetEnvironmentVariable(PiConstants.Env.PiServiceStdinShutdown) ==
+        PiConstants.Protocol.TrueValue)
+    {
+        _ = MonitorStdinShutdownAsync(lifetime);
+    }
 
     await bootstrapper.StartAsync(CancellationToken.None);
 
@@ -151,8 +162,6 @@ try
     var detectedContext = await host.Services.GetRequiredService<ILlmProvider>()
         .GetContextWindowAsync(CancellationToken.None);
     host.Services.GetRequiredService<ContextBudgetManager>().SetModelContextLimit(detectedContext);
-
-    var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
 
     if (server is not null)
     {
@@ -177,3 +186,24 @@ finally
 }
 
 return 0;
+
+// EOF no stdin redirecionado pelo supervisor encerra o serviço sem deixar endpoint preso.
+static async Task MonitorStdinShutdownAsync(IHostApplicationLifetime lifetime)
+{
+    var buffer = new byte[PiConstants.Limits.NdjsonChunkSize];
+
+    try
+    {
+        using var stdin = Console.OpenStandardInput();
+        while (await stdin.ReadAsync(buffer, CancellationToken.None) > 0)
+        {
+            // O conteúdo não é usado: a única informação é o fechamento do pipe.
+        }
+    }
+    catch (IOException)
+    {
+        // stdin já fechado: o encerramento abaixo continua valendo.
+    }
+
+    lifetime.StopApplication();
+}

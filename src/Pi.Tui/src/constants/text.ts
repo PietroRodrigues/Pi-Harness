@@ -48,6 +48,10 @@ export const TEXT = {
     backendExited: "backend encerrado",
     backendStartFailure: "falha ao iniciar o backend",
     backendError: "erro do backend",
+    socketConnected: "cliente conectado ao serviço local",
+    socketUnavailable: "serviço local indisponível",
+    stdioSelected: "endpoint ausente; usando o backend em stdio",
+    transportFallback: "fallback para stdio",
     sending: "enviando",
     sessionStarted: "sessão iniciada",
     uncaughtException: "uncaughtException",
@@ -60,7 +64,9 @@ export const TEXT = {
     backendNotFound: "Backend C# não encontrado: ",
     buildHint: "Rode: dotnet build Pi.sln --configuration Debug",
     backendStartFailed: "Falha ao iniciar o backend: ",
-    invalidBackendLine: "Linha inválida do backend: "
+    invalidBackendLine: "Linha inválida do backend: ",
+    invalidEndpoint: "Endpoint local inválido: ",
+    socketFailure: "Falha na conexão com o serviço local: "
   },
   session: {
     name: "Sessão Pi",

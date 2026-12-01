@@ -4,6 +4,8 @@
 // Finalidade: nomes de variáveis e caminhos relativos usados na inicialização.
 export const ENV = {
   backendDll: "PI_BACKEND_DLL",
+  hostEndpoint: "PI_HOST_ENDPOINT",
+  workspace: "PI_WORKSPACE",
   debug: "PI_DEBUG",
   debugLogDir: "PI_DEBUG_LOG_DIR",
   dotnetEnvironment: "DOTNET_ENVIRONMENT",
@@ -23,6 +25,7 @@ export const PATHS = {
   parentDirectory: "..",
   debugLogDir: ["artifacts", "debug"],
   hostDll: ["artifacts", "bin", "Pi.Harness", "debug", "Pi.Harness.dll"],
+  serviceEndpoint: [".pi-harness", "runtime", "host.json"],
   logFiles: {
     host: "pi-host.log",
     tui: "pi-tui.log",

@@ -28,6 +28,10 @@ public class StructureTests
             "src/Pi.Infrastructure/Llm/OllamaProvider.cs",
             "src/Pi.Tui/src/index.ts",
             "src/Pi.Tui/src/protocol/schema.ts",
+            "src/Pi.Tui/src/protocol/topology.ts",
+            "src/Pi.Tui/src/protocol/transports/ndjson.ts",
+            "src/Pi.Tui/src/protocol/transports/socket.ts",
+            "src/Pi.Tui/src/protocol/transports/stdio.ts",
             "tests/Pi.Core.Tests/Pi.Core.Tests.csproj",
             "tests/Pi.Infrastructure.Tests/Pi.Infrastructure.Tests.csproj",
             "tests/Pi.Bridge.Tests/Pi.Bridge.Tests.csproj"

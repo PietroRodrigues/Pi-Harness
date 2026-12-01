@@ -108,6 +108,10 @@ public static partial class PiConstants
         public const string ServiceHostNotLoopbackTemplate =
             "O serviço local só pode ouvir em loopback: {0}";
         public const string ServiceNotStarted = "O serviço local não foi iniciado.";
+        public const string ServiceStartupFailedTemplate =
+            "{0}ERRO: o serviço local não ficou pronto a tempo.";
+        public const string ServiceEndedBeforeReadyTemplate =
+            "{0}ERRO: o serviço local encerrou antes de ficar pronto (código {1}).";
         public const string LogLineTemplate = "{0} [{1}] {2}: {3}";
 
         // Mensagens de log: os placeholders nomeados são preservados para o ILogger.

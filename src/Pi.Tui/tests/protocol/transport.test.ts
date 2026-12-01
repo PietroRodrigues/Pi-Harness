@@ -1,10 +1,19 @@
 import { describe, expect, it } from "bun:test"
 import type { ChildProcessWithoutNullStreams } from "node:child_process"
+import { mkdtempSync, writeFileSync } from "node:fs"
+import { createServer, type AddressInfo, type Socket } from "node:net"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { PROTOCOL } from "../../src/constants"
-import { createEnvelope, type ProtocolMessage } from "../../src/protocol/schema"
-import { backendCommand, BridgeTransport } from "../../src/protocol/transport"
 import type { FileLogger } from "../../src/telemetry/fileLogger"
+import { createEnvelope, type ProtocolMessage } from "../../src/protocol/schema"
+import {
+  backendCommand,
+  BridgeTransport,
+  readHostEndpoint,
+  StdioTransport
+} from "../../src/protocol/transport"
+import { SocketTransport, type HostEndpoint } from "../../src/protocol/transports/socket"
 
 class FakeStream {
   private readonly listeners: Array<(chunk: string) => void> = []
@@ -58,12 +67,49 @@ const logger = {
   ndjson: () => {}
 } as unknown as FileLogger
 
-function makeTransport(child: FakeChild, events: ProtocolMessage[]) {
-  return new BridgeTransport(
+function makeStdio(child: FakeChild, events: ProtocolMessage[]) {
+  return new StdioTransport(
     { onEvent: event => events.push(event), onExit: () => {} },
     logger,
     () => child as unknown as ChildProcessWithoutNullStreams
   )
+}
+
+function makeEndpoint(port: number): HostEndpoint {
+  return {
+    pid: 1234,
+    host: "127.0.0.1",
+    port,
+    token: "token",
+    workspace: process.cwd(),
+    startedAt: new Date().toISOString()
+  }
+}
+
+function writeEndpointFile(port: number): string {
+  const directory = mkdtempSync(join(tmpdir(), "pi-endpoint-"))
+  const path = join(directory, "host.json")
+  writeFileSync(path, JSON.stringify(makeEndpoint(port)))
+  return path
+}
+
+async function freePort(): Promise<number> {
+  const server = createServer()
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve))
+  const port = (server.address() as AddressInfo).port
+  await new Promise<void>(resolve => server.close(() => resolve()))
+  return port
+}
+
+async function waitFor(check: () => boolean, timeoutMs = 2000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+
+  while (Date.now() < deadline) {
+    if (check()) return
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+
+  throw new Error("Condição não atingida no tempo esperado.")
 }
 
 describe("comando do backend", () => {
@@ -82,10 +128,10 @@ describe("comando do backend", () => {
   })
 })
 
-describe("transporte NDJSON", () => {
+describe("transporte stdio", () => {
   it("remonta eventos separados em vários chunks", () => {
     const events: ProtocolMessage[] = []
-    const transport = makeTransport(new FakeChild(), events)
+    const transport = makeStdio(new FakeChild(), events)
 
     const first = JSON.stringify(createEnvelope(PROTOCOL.eventTypes.streamDelta, { text: "Ol" }, "r1"))
     const second = JSON.stringify(
@@ -102,7 +148,7 @@ describe("transporte NDJSON", () => {
 
   it("converte linha corrompida em error_event sem derrubar o parser", () => {
     const events: ProtocolMessage[] = []
-    const transport = makeTransport(new FakeChild(), events)
+    const transport = makeStdio(new FakeChild(), events)
 
     transport.receive("linha-invalida\n")
 
@@ -116,7 +162,7 @@ describe("transporte NDJSON", () => {
 
     try {
       const child = new FakeChild()
-      const transport = makeTransport(child, [])
+      const transport = makeStdio(child, [])
       transport.start()
       transport.prompt("olá", "r1")
 
@@ -131,5 +177,118 @@ describe("transporte NDJSON", () => {
       if (previous === undefined) delete process.env.PI_BACKEND_DLL
       else process.env.PI_BACKEND_DLL = previous
     }
+  })
+})
+
+describe("transporte socket", () => {
+  it("troca NDJSON pelo endpoint e envia comandos", async () => {
+    const received: string[] = []
+    let connected: () => void = () => {}
+    const opened = new Promise<void>(resolve => (connected = resolve))
+
+    const server = createServer((socket: Socket) => {
+      connected()
+      socket.setEncoding(PROTOCOL.io.encoding)
+      let buffer = ""
+
+      socket.on(PROTOCOL.io.data, (chunk: string) => {
+        buffer += chunk
+
+        while (true) {
+          const newline = buffer.indexOf("\n")
+          if (newline < 0) break
+
+          const line = buffer.slice(0, newline)
+          buffer = buffer.slice(newline + 1)
+          received.push(line)
+
+          const command = JSON.parse(line)
+          if (command.type === PROTOCOL.commandTypes.promptSubmit) {
+            socket.write(`${JSON.stringify(createEnvelope(
+              PROTOCOL.eventTypes.streamDelta,
+              { text: "ok", final: true },
+              command.correlationId
+            ))}\n`)
+          }
+        }
+      })
+    })
+
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve))
+    const port = (server.address() as AddressInfo).port
+    const events: ProtocolMessage[] = []
+    const transport = new SocketTransport(
+      { onEvent: event => events.push(event), onExit: () => {} },
+      logger,
+      makeEndpoint(port)
+    )
+
+    try {
+      transport.start()
+      await opened
+      await new Promise(resolve => setTimeout(resolve, 20))
+
+      transport.prompt("olá", "r1")
+      await waitFor(() => events.length > 0)
+
+      expect(received).toHaveLength(1)
+      const sent = JSON.parse(received[0])
+      expect(sent.type).toBe(PROTOCOL.commandTypes.promptSubmit)
+      expect(sent.correlationId).toBe("r1")
+      expect(sent.payload).toEqual({ text: "olá", sessionId: null })
+      expect(events[0].type).toBe(PROTOCOL.eventTypes.streamDelta)
+      expect(events[0].payload).toEqual({ text: "ok", final: true })
+    } finally {
+      transport.dispose()
+      await new Promise<void>(resolve => server.close(() => resolve()))
+    }
+  })
+
+  it("cai para stdio quando o endpoint não aceita a conexão", async () => {
+    const endpointPath = writeEndpointFile(await freePort())
+    const previous = process.env.PI_BACKEND_DLL
+    process.env.PI_BACKEND_DLL = join(import.meta.dir, "..", "..", "package.json")
+
+    try {
+      const child = new FakeChild()
+      let created = false
+      const transport = new BridgeTransport(
+        { onEvent: () => {}, onExit: () => {} },
+        logger,
+        {
+          endpointPath,
+          stdioFactory: () => {
+            created = true
+            return child as unknown as ChildProcessWithoutNullStreams
+          }
+        }
+      )
+
+      transport.start()
+      await waitFor(() => created)
+      expect(created).toBe(true)
+      transport.dispose()
+    } finally {
+      if (previous === undefined) delete process.env.PI_BACKEND_DLL
+      else process.env.PI_BACKEND_DLL = previous
+    }
+  })
+})
+
+describe("endpoint local", () => {
+  it("lê host.json válido e rejeita porta fora da faixa", () => {
+    expect(readHostEndpoint(writeEndpointFile(4321))?.port).toBe(4321)
+
+    const invalid = writeEndpointFile(4321)
+    writeFileSync(invalid, JSON.stringify({ ...makeEndpoint(4321), port: 0 }))
+    expect(readHostEndpoint(invalid)).toBeNull()
+
+    const corrupt = writeEndpointFile(4321)
+    writeFileSync(corrupt, "{")
+    expect(readHostEndpoint(corrupt)).toBeNull()
+
+    const remote = writeEndpointFile(4321)
+    writeFileSync(remote, JSON.stringify({ ...makeEndpoint(4321), host: "10.0.0.5" }))
+    expect(readHostEndpoint(remote)).toBeNull()
   })
 })

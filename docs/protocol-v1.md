@@ -1,13 +1,38 @@
 # Protocolo NDJSON v1
 
-Contrato exclusivo entre `src/Pi.Tui` e `src/Pi.Harness.csproj --bridge stdio`.
+Contrato exclusivo entre `src/Pi.Tui` e `Pi.Harness`, independente do transporte.
 
-- **Transporte:** uma mensagem JSON por linha (`\n`), UTF-8.
-- **stdout do host:** somente NDJSON. Logs vão para `artifacts/debug/pi-host.log`.
+- **Framing:** uma mensagem JSON por linha (`\n`), UTF-8, em qualquer transporte.
+- **Transportes:** `--bridge stdio` (stdin/stdout do subprocesso) ou serviço local TCP
+  em loopback (`--serve`). O envelope, comandos e eventos são idênticos nos dois.
+- **stdout do host (stdio):** somente NDJSON. Logs vão para `artifacts/debug/pi-host.log`.
 - **stderr do host:** diagnósticos de emergência; a TUI não o desenha na tela.
 - **Linhas corrompidas:** descartadas; o host responde com `error_event` (`invalid_message`).
 - **Tamanho máximo por linha:** 1 MiB no host.
 - **Ordem:** eventos de um mesmo `correlationId` chegam em ordem; turnos diferentes podem intercalar, mas o agente executa um por vez.
+
+## Transporte e topologia
+
+| Modo | Uso | Ciclo de vida |
+|---|---|---|
+| `--bridge stdio` | Fallback da TUI, testes e CI | O backend nasce e morre com a TUI (subprocesso). |
+| `--serve` | Serviço local desacoplado | Ouve em loopback, uma conexão ativa por vez. |
+
+No modo supervisor (F5), o `Pi.Harness` inicia `--serve`, espera o endpoint ficar vivo
+e só então inicia a TUI Bun com `PI_HOST_ENDPOINT` apontando para o registro. Ao sair,
+o supervisor pede o encerramento gracioso do serviço (EOF no stdin) e remove o endpoint.
+
+- **Endpoint:** `.pi-harness/runtime/host.json` (ou `PI_HOST_ENDPOINT`), com `pid`,
+  `host`, `porta`, `token`, `workspace` e `startedAt`. A escrita é atômica e só o dono
+  do token remove o arquivo.
+- **Porta:** efêmera por padrão (`Service.Port = 0`); `PI_HOST_PORT` permite fixar para
+  inspeção local. O serviço recusa `host` fora de loopback.
+- **Fallback:** sem endpoint legível, a TUI inicia o backend em stdio como antes. Se o
+  endpoint existir mas recusar a conexão inicial, a TUI também cai para stdio.
+- **Uma instância:** um segundo `--serve` com o endpoint vivo encerra com código 0 e
+  preserva a primeira instância.
+- **Desconexão:** ao fechar o socket a TUI envia `interrupt_turn` (quando há turno ativo);
+  o serviço cancela o turno e publica o snapshot final antes de aceitar novo cliente.
 
 ## Envelope
 

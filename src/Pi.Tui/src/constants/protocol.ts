@@ -28,6 +28,15 @@ export const PROTOCOL = {
     user: "user_cancel",
     shutdown: "shutdown"
   },
+  network: {
+    minimumPort: 1,
+    maximumPort: 65535,
+    loopbackIpv4: 4,
+    loopbackIpv6: 6,
+    loopbackIpv6Address: "::1",
+    loopbackName: "localhost",
+    loopbackIpv4Prefix: "127."
+  },
   io: {
     encoding: "utf8",
     newline: "\n",
@@ -37,6 +46,7 @@ export const PROTOCOL = {
     error: "error",
     exit: "exit",
     close: "close",
+    connect: "connect",
     windowsHide: true,
     clipboardCommandExitCode: 0
   }

@@ -1,6 +1,9 @@
-// Inicia a TUI Bun, monitora a saída e garante encerramento limpo (exit 0 no Ctrl+C).
+// Inicia o serviço local (--serve) e depois a TUI Bun conectada pelo endpoint.
+// O serviço acompanha o launcher: EOF no stdin pede o encerramento gracioso e
+// KillTree cobre falhas; o endpoint só é removido por quem o criou.
 using System.Diagnostics;
 using Pi.Contracts.Constants;
+using Pi.Harness.Server;
 
 namespace Pi.Harness.Process;
 
@@ -40,17 +43,25 @@ public sealed class TuiProcessSupervisor
 {
     private readonly string _root;
     private readonly string _tuiDirectory;
+    private readonly IReadOnlyDictionary<string, string> _environment;
+    private readonly object _serviceLogLock = new();
 
     /// <summary>PID do processo Bun iniciado, ou 0 se ainda não foi iniciado.</summary>
     public int BunProcessId { get; private set; }
 
-    public TuiProcessSupervisor(string? root = null)
+    /// <summary>PID do serviço local iniciado por este supervisor, ou 0.</summary>
+    public int ServiceProcessId { get; private set; }
+
+    public TuiProcessSupervisor(
+        string? root = null,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         _root = root ?? RepoRoot.Find();
         _tuiDirectory = Path.Combine(
             _root,
             PiConstants.Paths.SourceFolderName,
             PiConstants.Paths.TuiFolderName);
+        _environment = environment ?? new Dictionary<string, string>();
     }
 
     public async Task<int> RunAsync(CancellationToken cancellationToken = default)
@@ -95,6 +106,164 @@ public sealed class TuiProcessSupervisor
             }
         }
 
+        var endpointPath = ResolveEndpointPath();
+
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        ConsoleCancelEventHandler onCancel = (_, args) =>
+        {
+            args.Cancel = true;
+            stop.Cancel();
+        };
+
+        Console.CancelKeyPress += onCancel;
+
+        System.Diagnostics.Process? service = null;
+        System.Diagnostics.Process? tui = null;
+        var ownsService = false;
+        string? serviceToken = null;
+
+        try
+        {
+            service = StartService(endpointPath);
+            ServiceProcessId = service.Id;
+            ownsService = !service.HasExited;
+
+#if WINDOWS
+            // O serviço entra no Job Object do supervisor para morrer junto com ele.
+            WindowsJob.Assign(service.Handle);
+#endif
+
+            var endpoint = await WaitForEndpointAsync(service, endpointPath, stop.Token);
+            if (endpoint is null)
+            {
+                var message = service.HasExited
+                    ? string.Format(
+                        PiConstants.Messages.ServiceEndedBeforeReadyTemplate,
+                        PiConstants.Protocol.HostLogPrefix,
+                        service.ExitCode)
+                    : string.Format(
+                        PiConstants.Messages.ServiceStartupFailedTemplate,
+                        PiConstants.Protocol.HostLogPrefix);
+                await Console.Error.WriteLineAsync(message);
+                return 1;
+            }
+
+            // Segunda instância encerra com 0 quando já existe serviço: nesse caso
+            // o endpoint pertence ao processo existente e não deve ser encerrado aqui.
+            ownsService = !service.HasExited;
+            serviceToken = ownsService ? endpoint.Token : null;
+
+            tui = StartTui(endpointPath);
+            BunProcessId = tui.Id;
+
+            await Console.Error.WriteLineAsync(string.Format(
+                PiConstants.Messages.TuiStartedTemplate,
+                PiConstants.Protocol.HostLogPrefix,
+                tui.Id));
+
+            try
+            {
+                await tui.WaitForExitAsync(stop.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                await Console.Error.WriteLineAsync(string.Format(
+                    PiConstants.Messages.TuiStoppingTemplate,
+                    PiConstants.Protocol.HostLogPrefix));
+                KillTree(tui);
+                await tui.WaitForExitAsync();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Ctrl+C antes da TUI: o finally encerra o serviço e devolve 0.
+        }
+        finally
+        {
+            if (tui is not null)
+            {
+                KillTree(tui);
+            }
+
+            Console.CancelKeyPress -= onCancel;
+            await StopServiceAsync(service, ownsService, endpointPath, serviceToken);
+        }
+
+        // Ctrl+C é uma saída normal: nunca devolve código 1 ao depurador.
+        return 0;
+    }
+
+    private string Workspace
+    {
+        get
+        {
+            var configured = _environment.TryGetValue(PiConstants.Env.PiWorkspace, out var value)
+                ? value
+                : Environment.GetEnvironmentVariable(PiConstants.Env.PiWorkspace);
+
+            return Path.GetFullPath(string.IsNullOrWhiteSpace(configured) ? _root : configured);
+        }
+    }
+
+    private string ResolveEndpointPath()
+    {
+        var configured = _environment.TryGetValue(PiConstants.Env.PiHostEndpoint, out var value)
+            ? value
+            : Environment.GetEnvironmentVariable(PiConstants.Env.PiHostEndpoint);
+
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            return Path.GetFullPath(Path.IsPathRooted(configured)
+                ? configured
+                : Path.Combine(Workspace, configured));
+        }
+
+        return Path.Combine(
+            Workspace,
+            PiConstants.Paths.HarnessFolderName,
+            PiConstants.Paths.RuntimeFolderName,
+            PiConstants.Paths.ServiceEndpointFileName);
+    }
+
+    private System.Diagnostics.Process StartService(string endpointPath)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            WorkingDirectory = Workspace,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+
+        ConfigureBackend(startInfo);
+        startInfo.ArgumentList.Add(PiConstants.Protocol.ServeFlag);
+
+        foreach (var pair in _environment)
+        {
+            startInfo.Environment[pair.Key] = pair.Value;
+        }
+
+        // O caminho resolvido manda: o serviço grava exatamente onde a TUI vai ler.
+        startInfo.Environment[PiConstants.Env.PiHostEndpoint] = endpointPath;
+        startInfo.Environment[PiConstants.Env.PiServiceStdinShutdown] = PiConstants.Protocol.TrueValue;
+
+        var process = System.Diagnostics.Process.Start(startInfo)
+            ?? throw new InvalidOperationException(string.Format(
+                PiConstants.Messages.CannotStartExecutableTemplate,
+                startInfo.FileName));
+
+        process.OutputDataReceived += (_, args) => AppendServiceLog(args.Data);
+        process.ErrorDataReceived += (_, args) => AppendServiceLog(args.Data);
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        return process;
+    }
+
+    private System.Diagnostics.Process StartTui(string endpointPath)
+    {
         var arguments = new List<string>();
         var inspect = Environment.GetEnvironmentVariable(PiConstants.Env.PiTuiInspect);
 
@@ -117,57 +286,169 @@ public sealed class TuiProcessSupervisor
             startInfo.ArgumentList.Add(argument);
         }
 
+        foreach (var pair in _environment)
+        {
+            startInfo.Environment[pair.Key] = pair.Value;
+        }
+
+        // A TUI lê o endpoint e usa o transporte socket; sem isso, cai para stdio.
+        startInfo.Environment[PiConstants.Env.PiHostEndpoint] = endpointPath;
+
         var tui = System.Diagnostics.Process.Start(startInfo)
             ?? throw new InvalidOperationException(string.Format(
                 PiConstants.Messages.CannotStartBunTemplate,
                 PiConstants.ProcessNames.Bun));
 
-        BunProcessId = tui.Id;
-
 #if WINDOWS
-        // Atribui o Bun ao Job Object do processo principal para que,
-        // quando o Pi for encerrado (qualquer motivo, incluindo
-        // Shift+F5 no VS Code), o kernel do Windows mate o Bun e sua
-        // árvore automaticamente.
+        // Atribui o Bun ao Job Object do processo principal para que, quando o Pi
+        // for encerrado (qualquer motivo, incluindo Shift+F5 no VS Code), o kernel
+        // do Windows mate o Bun e sua árvore automaticamente.
         WindowsJob.Assign(tui.Handle);
 #endif
 
-        await Console.Error.WriteLineAsync(string.Format(
-            PiConstants.Messages.TuiStartedTemplate,
-            PiConstants.Protocol.HostLogPrefix,
-            tui.Id));
+        return tui;
+    }
 
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        ConsoleCancelEventHandler onCancel = (_, args) =>
+    private static void ConfigureBackend(ProcessStartInfo startInfo)
+    {
+        var current = Environment.ProcessPath;
+
+        // EXE self-contained (instalação) roda direto; o host de desenvolvimento
+        // é iniciado por "dotnet <dll>".
+        if (!string.IsNullOrWhiteSpace(current) &&
+            !string.Equals(
+                Path.GetFileNameWithoutExtension(current),
+                PiConstants.ProcessNames.Dotnet,
+                StringComparison.OrdinalIgnoreCase))
         {
-            args.Cancel = true;
-            stop.Cancel();
-        };
+            startInfo.FileName = current;
+            return;
+        }
 
-        Console.CancelKeyPress += onCancel;
+        startInfo.FileName = PiConstants.ProcessNames.Dotnet;
+        startInfo.ArgumentList.Add(Path.Combine(
+            AppContext.BaseDirectory,
+            PiConstants.Paths.HarnessDllFileName));
+    }
+
+    private static async Task<HostEndpointInfo?> WaitForEndpointAsync(
+        System.Diagnostics.Process service,
+        string endpointPath,
+        CancellationToken cancellationToken)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(PiConstants.Timeouts.ServiceStartupSeconds);
+
+        while (DateTime.UtcNow < deadline)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var endpoint = await HostEndpoint.TryReadAsync(endpointPath, cancellationToken);
+            if (endpoint is not null && await HostEndpoint.IsLiveAsync(endpoint, cancellationToken))
+            {
+                return endpoint;
+            }
+
+            if (service.HasExited)
+            {
+                // Segunda instância encerra com 0 quando já existe serviço; se o
+                // endpoint estiver vivo, ele é do processo existente.
+                var existing = await HostEndpoint.TryReadAsync(endpointPath, cancellationToken);
+                return service.ExitCode == 0 &&
+                       existing is not null &&
+                       await HostEndpoint.IsLiveAsync(existing, cancellationToken)
+                    ? existing
+                    : null;
+            }
+
+            await Task.Delay(PiConstants.Timeouts.PollMilliseconds, cancellationToken);
+        }
+
+        return null;
+    }
+
+    private static async Task StopServiceAsync(
+        System.Diagnostics.Process? service,
+        bool ownsService,
+        string endpointPath,
+        string? serviceToken)
+    {
+        if (service is null)
+        {
+            return;
+        }
+
+        if (ownsService && !service.HasExited)
+        {
+            try
+            {
+                service.StandardInput.Close();
+            }
+            catch (InvalidOperationException)
+            {
+                // stdin já fechado ou processo encerrando.
+            }
+
+            using var timeout = new CancellationTokenSource(
+                TimeSpan.FromSeconds(PiConstants.Timeouts.ServiceStopSeconds));
+
+            try
+            {
+                await service.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                KillTree(service);
+                await service.WaitForExitAsync();
+            }
+        }
+
+        KillTree(service);
+
+        if (!ownsService)
+        {
+            return;
+        }
+
+        if (serviceToken is null)
+        {
+            var current = await HostEndpoint.TryReadAsync(endpointPath, CancellationToken.None);
+            if (current is not null && current.Pid == service.Id)
+            {
+                serviceToken = current.Token;
+            }
+        }
+
+        if (serviceToken is not null)
+        {
+            HostEndpoint.DeleteIfOwned(endpointPath, serviceToken);
+        }
+    }
+
+    private void AppendServiceLog(string? line)
+    {
+        if (string.IsNullOrEmpty(line))
+        {
+            return;
+        }
 
         try
         {
-            await tui.WaitForExitAsync(stop.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            await Console.Error.WriteLineAsync(string.Format(
-                PiConstants.Messages.TuiStoppingTemplate,
-                PiConstants.Protocol.HostLogPrefix));
-            KillTree(tui);
-            await tui.WaitForExitAsync();
-        }
-        finally
-        {
-            // Garante encerramento da árvore (Bun + backend .NET filho) também
-            // quando a TUI encerra por conta própria (exit 0 sem Ctrl+C).
-            KillTree(tui);
-            Console.CancelKeyPress -= onCancel;
-        }
+            var path = Path.Combine(
+                _root,
+                PiConstants.Paths.ArtifactsFolderName,
+                PiConstants.Paths.DebugFolderName,
+                PiConstants.Paths.ServiceLogFileName);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
-        // Ctrl+C é uma saída normal: nunca devolve código 1 ao depurador.
-        return 0;
+            lock (_serviceLogLock)
+            {
+                File.AppendAllText(path, line + Environment.NewLine);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Diagnóstico do serviço é best-effort e nunca derruba a TUI.
+        }
     }
 
     private static async Task<int> ExecuteAsync(
