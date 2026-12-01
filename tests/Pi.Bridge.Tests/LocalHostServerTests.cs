@@ -128,6 +128,54 @@ public class LocalHostServerTests
     }
 
     [Fact]
+    public async Task LockAtomico_BloqueiaSegundaInstanciaMesmoSemEndpoint()
+    {
+        using var temp = new TempWorkspace();
+        var settings = Settings(temp);
+        Directory.CreateDirectory(Path.GetDirectoryName(settings.EndpointPath)!);
+
+        var first = CreateServer(settings, "ok");
+        await first.StartAsync();
+
+        var second = CreateServer(settings, "ok");
+        await Assert.ThrowsAsync<ServiceAlreadyRunningException>(() => second.StartAsync());
+        await second.StopAsync();
+
+        // O endpoint do primeiro ainda deve estar lá.
+        var endpoint = await HostEndpoint.TryReadAsync(settings.EndpointPath);
+        Assert.NotNull(endpoint);
+        Assert.Equal(first.Port, endpoint!.Port);
+
+        await first.StopAsync();
+        Assert.False(File.Exists(settings.EndpointPath));
+    }
+
+    [Fact]
+    public async Task CloseConnectionsAsync_FechaConexaoAtiva()
+    {
+        using var temp = new TempWorkspace();
+        var settings = Settings(temp);
+        var server = CreateServer(settings, "ok");
+
+        await server.StartAsync();
+        var port = server.Port;
+
+        using var run = new CancellationTokenSource();
+        var runTask = server.RunAsync(run.Token);
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, port);
+        using var stream = client.GetStream();
+
+        // Fecha as conexões ativas - não deve lançar exceção.
+        await server.CloseConnectionsAsync();
+
+        // O servidor deve conseguir encerrar completamente.
+        await ShutdownAsync(server, run, runTask);
+        Assert.False(File.Exists(settings.EndpointPath));
+    }
+
+    [Fact]
     public async Task HostNaoLoopback_EhRejeitado()
     {
         using var temp = new TempWorkspace();

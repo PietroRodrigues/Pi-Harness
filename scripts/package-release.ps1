@@ -106,6 +106,28 @@ endlocal
 '@
 Set-Content -LiteralPath (Join-Path $payload "Pi-Harness.cmd") -Value $launcher -Encoding ascii
 
+$launcherService = @'
+@echo off
+setlocal
+set "PI_BACKEND_DLL=%~dp0backend\Pi.Harness.exe"
+set "PI_HOST_LOG=%~dp0artifacts\debug\pi-host.log"
+set "PI_WORKSPACE=%~dp0"
+"%~dp0backend\Pi.Harness.exe" --serve
+endlocal
+'@
+Set-Content -LiteralPath (Join-Path $payload "Pi-Harness-Service.cmd") -Value $launcherService -Encoding ascii
+
+$launcherAttach = @'
+@echo off
+setlocal
+set "PI_BACKEND_DLL=%~dp0backend\Pi.Harness.exe"
+set "PI_HOST_LOG=%~dp0artifacts\debug\pi-host.log"
+set "PI_WORKSPACE=%~dp0"
+"%~dp0runtime\bun.exe" "%~dp0tui\dist\index.js" %*
+endlocal
+'@
+Set-Content -LiteralPath (Join-Path $payload "Pi-Harness-Attach.cmd") -Value $launcherAttach -Encoding ascii
+
 if (-not $SkipInstaller) {
     $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
     if (-not (Test-Path -LiteralPath $iscc)) {

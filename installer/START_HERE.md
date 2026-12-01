@@ -49,13 +49,23 @@ Se você ver uma tela com texto de erro (stack trace) em vez do título **Pi —
 
 ```text
 %LOCALAPPDATA%\Pi-Harness\
-├── Pi-Harness.cmd   launcher
-├── backend\         backend .NET self-contained
-├── runtime\         Bun
-├── tui\             interface compilada e dependências
-├── .env.example     modelo de configuração
-├── README.md        documentação do projeto
-└── START_HERE.md    este guia
+├── Pi-Harness.cmd       launcher padrão (sobe serviço + TUI)
+├── Pi-Harness-Service.cmd  inicia só o serviço local (--serve)
+├── Pi-Harness-Attach.cmd   anexa TUI a serviço existente
+├── backend\              backend .NET self-contained
+├── runtime\              Bun
+├── tui\                  interface compilada e dependências
+├── .env.example          modelo de configuração
+├── README.md             documentação do projeto
+└── START_HERE.md         este guia
 ```
+
+## Modos de execução
+
+| Script | Uso |
+|---|---|
+| `Pi-Harness.cmd` | Padrão: inicia o serviço local e a TUI supervisionada. |
+| `Pi-Harness-Service.cmd` | Sobe apenas o serviço NDJSON em loopback (`--serve`). Útil para depuração ou anexar depois. |
+| `Pi-Harness-Attach.cmd` | Inicia só a TUI conectando a um serviço já rodando (lê `PI_HOST_ENDPOINT`). |
 
 Para desinstalar, use **Adicionar ou remover programas** no Windows. Os logs gerados em `artifacts/` são removidos junto.

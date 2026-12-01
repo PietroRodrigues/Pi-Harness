@@ -31,6 +31,7 @@ public static partial class PiConstants
         public const int DecisionTimeoutSeconds = Timeouts.DecisionSeconds;
         public const int ExecutionTimeoutSeconds = Timeouts.ExecutionSeconds;
         public const string ServiceHost = "127.0.0.1";
+        public const string ServiceHostName = "localhost";
         public const int ServicePort = 0;
     }
 
@@ -71,6 +72,7 @@ public static partial class PiConstants
         public const string HarnessFolderName = ".pi-harness";
         public const string RuntimeFolderName = "runtime";
         public const string ServiceEndpointFileName = "host.json";
+        public const string ServiceEndpointLockSuffix = ".lock";
         public const char WindowsSeparator = '\\';
         public const char UnixSeparator = '/';
         public static readonly char[] SessionIdSafeSpecialCharacters = ['-', '_'];

@@ -39,6 +39,8 @@ public static class RepoRoot
     }
 }
 
+
+
 public sealed class TuiProcessSupervisor
 {
     private readonly string _root;
@@ -117,6 +119,11 @@ public sealed class TuiProcessSupervisor
 
         Console.CancelKeyPress += onCancel;
 
+        // Cria o Job Object que mantém a árvore de processos junto.
+        // Quando o supervisor morre (incluindo Stop-Process/Shift+F5),
+        // o kernel encerra todos os processos atribuídos ao job.
+        using var job = ProcessJob.CreateForCurrentProcess();
+
         System.Diagnostics.Process? service = null;
         System.Diagnostics.Process? tui = null;
         var ownsService = false;
@@ -128,10 +135,10 @@ public sealed class TuiProcessSupervisor
             ServiceProcessId = service.Id;
             ownsService = !service.HasExited;
 
-#if WINDOWS
-            // O serviço entra no Job Object do supervisor para morrer junto com ele.
-            WindowsJob.Assign(service.Handle);
-#endif
+            if (job is not null)
+            {
+                job.Assign(service);
+            }
 
             var endpoint = await WaitForEndpointAsync(service, endpointPath, stop.Token);
             if (endpoint is null)
@@ -155,6 +162,11 @@ public sealed class TuiProcessSupervisor
 
             tui = StartTui(endpointPath);
             BunProcessId = tui.Id;
+
+            if (job is not null)
+            {
+                job.Assign(tui);
+            }
 
             await Console.Error.WriteLineAsync(string.Format(
                 PiConstants.Messages.TuiStartedTemplate,

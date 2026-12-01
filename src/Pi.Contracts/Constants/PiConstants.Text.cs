@@ -112,6 +112,13 @@ public static partial class PiConstants
             "{0}ERRO: o serviço local não ficou pronto a tempo.";
         public const string ServiceEndedBeforeReadyTemplate =
             "{0}ERRO: o serviço local encerrou antes de ficar pronto (código {1}).";
+        public const string ShutdownStepFailedTemplate =
+            "{0}Falha ao {1} durante o encerramento: {2}";
+        public const string ShutdownStepDrain = "drenar turno";
+        public const string ShutdownStepSaveSession = "salvar sessão";
+        public const string ShutdownStepCloseConnections = "fechar conexões";
+        public const string ShutdownStepStopHost = "parar host";
+        public const string ShutdownStepProcessTree = "árvore de processos";
         public const string LogLineTemplate = "{0} [{1}] {2}: {3}";
 
         // Mensagens de log: os placeholders nomeados são preservados para o ILogger.

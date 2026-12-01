@@ -60,7 +60,7 @@ public sealed class ClientEventSink(ILogger<ClientEventSink> logger) : IEventSin
             {
                 await writer.WriteAsync(type, payload, correlationId, cancellationToken);
             }
-            catch (Exception ex) when (ex is IOException or OperationCanceledException)
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
             {
                 // O cliente sumiu no meio da escrita: o próximo attach recebe o snapshot.
                 logger.LogWarning(ex, PiConstants.Messages.LogServiceEventFailure);

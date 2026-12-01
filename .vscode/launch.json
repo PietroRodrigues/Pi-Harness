@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Pi.Harness",
+      "name": "Pi.Harness (Supervise)",
       "type": "coreclr",
       "request": "launch",
       "program": "${workspaceFolder}/artifacts/bin/Pi.Harness/debug/Pi.Harness.dll",
@@ -13,6 +13,66 @@
       "env": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       }
+    },
+    {
+      "name": "Pi.Harness (Serve)",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "${workspaceFolder}/artifacts/bin/Pi.Harness/debug/Pi.Harness.dll",
+      "args": ["--serve"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "stopAtEntry": false,
+      "preLaunchTask": "debug-prep",
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    },
+    {
+      "name": "Pi.Tui (Attach)",
+      "type": "node",
+      "request": "launch",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": [
+        "run",
+        "src/index.ts"
+      ],
+      "cwd": "${workspaceFolder}/src/Pi.Tui",
+      "console": "integratedTerminal",
+      "stopAtEntry": false,
+      "env": {
+        "PI_WORKSPACE": "${workspaceFolder}",
+        "PI_HOST_ENDPOINT": ".pi-harness/runtime/host.json",
+        "PI_DEBUG": "1"
+      }
+    },
+    {
+      "name": "Pi.Full Stack (Serve + Attach)",
+      "type": "node",
+      "request": "launch",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": [
+        "run",
+        "src/index.ts"
+      ],
+      "cwd": "${workspaceFolder}/src/Pi.Tui",
+      "console": "integratedTerminal",
+      "stopAtEntry": false,
+      "preLaunchTask": "debug-prep",
+      "env": {
+        "PI_WORKSPACE": "${workspaceFolder}",
+        "PI_DEBUG": "1"
+      }
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Pi.Harness Full Stack",
+      "configurations": [
+        "Pi.Harness (Serve)",
+        "Pi.Tui (Attach)"
+      ],
+      "stopAll": true
     }
   ]
 }

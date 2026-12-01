@@ -1,6 +1,7 @@
 // Endpoint da instância: escrita atômica, leitura tolerante e posse por token.
 using System.Net;
 using System.Net.Sockets;
+using Pi.Contracts.Constants;
 using Pi.Harness.Server;
 using Xunit;
 
@@ -80,6 +81,103 @@ public class HostEndpointTests
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         listener.Stop();
         return port;
+    }
+
+    [Fact]
+    public async Task TryAcquireLock_SegundaInstancia_RetornaNull()
+    {
+        using var temp = new TempEndpoint();
+        Directory.CreateDirectory(Path.GetDirectoryName(temp.Path)!);
+
+        var lock1 = HostEndpoint.TryAcquireLock(temp.Path);
+        Assert.NotNull(lock1);
+
+        var lock2 = HostEndpoint.TryAcquireLock(temp.Path);
+        Assert.Null(lock2);
+
+        lock1!.Dispose();
+
+        // Após liberar o lock, uma nova aquisição deve funcionar.
+        var lock3 = HostEndpoint.TryAcquireLock(temp.Path);
+        Assert.NotNull(lock3);
+        lock3!.Dispose();
+    }
+
+    [Fact]
+    public void IsProcessAlive_PidInvalido_False()
+    {
+        Assert.False(HostEndpoint.IsProcessAlive(0));
+        Assert.False(HostEndpoint.IsProcessAlive(-1));
+        Assert.False(HostEndpoint.IsProcessAlive(int.MaxValue));
+    }
+
+    [Fact]
+    public void IsProcessAlive_PidAtual_True()
+    {
+        var current = Environment.ProcessId;
+        Assert.True(HostEndpoint.IsProcessAlive(current));
+    }
+
+    [Fact]
+    public async Task TryReadAsync_HostNaoLoopback_DevolveNull()
+    {
+        using var temp = new TempEndpoint();
+        Directory.CreateDirectory(Path.GetDirectoryName(temp.Path)!);
+
+        var endpoint = new HostEndpointInfo(
+            Environment.ProcessId,
+            "10.0.0.5",
+            43210,
+            "token",
+            "/ws",
+            DateTimeOffset.UtcNow.ToString(PiConstants.Formats.TimestampRoundtrip));
+
+        await HostEndpoint.WriteAsync(temp.Path, endpoint);
+        var loaded = await HostEndpoint.TryReadAsync(temp.Path);
+
+        Assert.Null(loaded);
+    }
+
+    [Fact]
+    public async Task TryReadAsync_HostLocalhost_DevolveEndpoint()
+    {
+        using var temp = new TempEndpoint();
+        Directory.CreateDirectory(Path.GetDirectoryName(temp.Path)!);
+
+        var endpoint = new HostEndpointInfo(
+            Environment.ProcessId,
+            "localhost",
+            43210,
+            "token",
+            "/ws",
+            DateTimeOffset.UtcNow.ToString(PiConstants.Formats.TimestampRoundtrip));
+
+        await HostEndpoint.WriteAsync(temp.Path, endpoint);
+        var loaded = await HostEndpoint.TryReadAsync(temp.Path);
+
+        Assert.NotNull(loaded);
+        Assert.Equal("localhost", loaded!.Host);
+    }
+
+    [Fact]
+    public async Task TryReadAsync_HostIpv6Loopback_DevolveEndpoint()
+    {
+        using var temp = new TempEndpoint();
+        Directory.CreateDirectory(Path.GetDirectoryName(temp.Path)!);
+
+        var endpoint = new HostEndpointInfo(
+            Environment.ProcessId,
+            "::1",
+            43210,
+            "token",
+            "/ws",
+            DateTimeOffset.UtcNow.ToString(PiConstants.Formats.TimestampRoundtrip));
+
+        await HostEndpoint.WriteAsync(temp.Path, endpoint);
+        var loaded = await HostEndpoint.TryReadAsync(temp.Path);
+
+        Assert.NotNull(loaded);
+        Assert.Equal("::1", loaded!.Host);
     }
 
     private sealed class TempEndpoint : IDisposable

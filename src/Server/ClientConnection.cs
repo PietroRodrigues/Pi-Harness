@@ -45,6 +45,33 @@ public sealed class ClientConnection : IDisposable
 
     public NdjsonWriter Writer { get; }
 
+    /// <summary>Fecha o socket para destravar a leitura durante o encerramento.</summary>
+    public void Close()
+    {
+        if (_client is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _client.Client.Shutdown(SocketShutdown.Both);
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+        {
+            // O cliente já pode ter desconectado.
+        }
+
+        try
+        {
+            _client.Close();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Já fechado por outra rotina.
+        }
+    }
+
     public void Dispose()
     {
         _writer.Dispose();
@@ -97,6 +124,11 @@ public sealed class ClientSession(
                 catch (IOException ex)
                 {
                     logger.LogWarning(ex, PiConstants.Messages.LogBridgeReadFailure);
+                    break;
+                }
+                catch (ObjectDisposedException)
+                {
+                    // O serviço fechou a conexão ativa durante o encerramento.
                     break;
                 }
 

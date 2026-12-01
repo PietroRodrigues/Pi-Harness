@@ -1,6 +1,10 @@
 // Registro da instância viva do serviço local. A escrita é atômica (temporário +
 // troca) e o arquivo só é removido por quem possui o token correspondente.
+using System.Diagnostics;
+using System.Globalization;
+using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using Pi.Contracts.Constants;
 
@@ -72,6 +76,61 @@ public static class HostEndpoint
         }
     }
 
+    /// <summary>
+    /// Lock atômico da instância. O arquivo é aberto sem compartilhamento e com
+    /// exclusão no fechamento; um segundo --serve falha na abertura e encerra.
+    /// </summary>
+    public static IDisposable? TryAcquireLock(string endpointPath)
+    {
+        var lockPath = endpointPath + PiConstants.Paths.ServiceEndpointLockSuffix;
+        var directory = Path.GetDirectoryName(lockPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        try
+        {
+            var stream = new FileStream(
+                lockPath,
+                FileMode.OpenOrCreate,
+                FileAccess.ReadWrite,
+                FileShare.None,
+                bufferSize: 1,
+                FileOptions.DeleteOnClose);
+
+            var pid = Encoding.UTF8.GetBytes(
+                Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+            stream.SetLength(0);
+            stream.Write(pid);
+            stream.Flush(flushToDisk: true);
+            return stream;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Confirma que o PID registrado ainda existe neste sistema.</summary>
+    public static bool IsProcessAlive(int pid)
+    {
+        if (pid <= 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Lê o endpoint; arquivo ausente ou corrompido devolve null.</summary>
     public static async Task<HostEndpointInfo?> TryReadAsync(
         string path,
@@ -98,12 +157,16 @@ public static class HostEndpoint
         }
     }
 
-    /// <summary>Confirma se a instância registrada ainda aceita conexões em loopback.</summary>
+    /// <summary>
+    /// Confirma que o PID ainda existe e que a instância aceita conexões em
+    /// loopback. Um PID morto invalida o registro mesmo se a porta estiver aberta
+    /// por outro processo (evita reutilizar endpoint obsoleto).
+    /// </summary>
     public static async Task<bool> IsLiveAsync(
         HostEndpointInfo endpoint,
         CancellationToken cancellationToken = default)
     {
-        if (endpoint.Port is <= 0 or > 65535 || string.IsNullOrWhiteSpace(endpoint.Host))
+        if (!IsValid(endpoint) || !IsProcessAlive(endpoint.Pid))
         {
             return false;
         }
@@ -151,6 +214,16 @@ public static class HostEndpoint
     private static bool IsValid(HostEndpointInfo? endpoint) =>
         endpoint is not null &&
         endpoint.Port is > 0 and <= 65535 &&
-        !string.IsNullOrWhiteSpace(endpoint.Host) &&
+        IsLoopback(endpoint.Host) &&
         !string.IsNullOrWhiteSpace(endpoint.Token);
+
+    private static bool IsLoopback(string host)
+    {
+        if (string.Equals(host, PiConstants.Defaults.ServiceHostName, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return IPAddress.TryParse(host, out var address) && IPAddress.IsLoopback(address);
+    }
 }
