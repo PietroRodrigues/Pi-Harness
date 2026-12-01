@@ -18,7 +18,7 @@ O Pi-Harness permite:
 - cancelar um turno sem encerrar a sessão;
 - usar ferramentas de leitura, busca, listagem e edição de arquivos, com aprovação para operações sensíveis;
 - manter o agente preso a uma pasta de trabalho (`PI_WORKSPACE`) e a regras de segurança;
-- salvar e recuperar conversas em `.pi-harness/sessions/`;
+- salvar e recuperar conversas em `.pi-harness/sessions/` (transcript append-only + metadados);
 - inspecionar toda a comunicação entre interface e backend pelos logs locais.
 
 Ele não é uma versão final de produto. Partes já estão estáveis e cobertas por testes; outras ainda são ilustrativas ou estão em planejamento, conforme a tabela [Estado atual e evoluções previstas](#estado-atual-e-evoluções-previstas).
@@ -35,11 +35,27 @@ Pi.Tui ──NDJSON──> Pi.Harness ──> Pi.Infrastructure ──> Pi.Core 
 |---|---|
 | `Pi.Tui` | Interface de terminal: entrada, saída, estado reativo e cliente do protocolo. |
 | `Pi.Harness` | Composition root, ponte NDJSON, configuração, logging e supervisão da TUI. |
-| `Pi.Infrastructure` | Ollama, ferramentas e persistência de sessões em JSON. |
+| `Pi.Infrastructure` | Ollama, ferramentas e persistência de sessões (transcript JSONL + metadados). |
 | `Pi.Core` | Orçamento de contexto, orquestrador e políticas. Não conhece HTTP, disco, host ou terminal. |
-| `Pi.Contracts` | Envelope, comandos, eventos, snapshot e constantes compartilhadas. É o único vocabulário comum. |
+| `Pi.Contracts` | Envelope, comandos, eventos, snapshot, metadados e constantes compartilhadas. É o único vocabulário comum. |
 
 A fronteira entre TUI e backend é o protocolo. Para mudar mensagens, é preciso atualizar `Pi.Contracts`, o cliente em `Pi.Tui` e a documentação em `docs/protocol-v1.md` juntos.
+
+## Modos de execução
+
+| Modo | Comando | Uso |
+|---|---|---|
+| **Supervise** (padrão) | `dotnet run --project src/Pi.Harness.csproj` | Inicia o serviço local (`--serve`) e a TUI supervisionada. |
+| **Serviço** | `dotnet run --project src/Pi.Harness.csproj -- --serve` | Sobe apenas o serviço NDJSON em loopback. |
+| **Stdio** | `dotnet run --project src/Pi.Harness.csproj -- --bridge stdio` | Backend NDJSON sobre stdin/stdout (fallback/testes). |
+| **Attach** | `bun run src/index.ts` (com `PI_HOST_ENDPOINT`) | TUI conecta a um serviço já rodando. |
+
+### Ciclo de vida
+
+1. O supervisor inicia `Pi.Harness --serve`, aguarda o endpoint ficar vivo e injeta `PI_HOST_ENDPOINT` na TUI.
+2. A TUI conecta por socket loopback (NDJSON v1) ou cai para `--bridge stdio` se o endpoint não existir.
+3. Ao sair (`/sair` ou `/exit`), o supervisor drena o turno, salva a sessão, fecha conexões, para o host e encerra a árvore de processos.
+4. O Job Object do Windows garante que, mesmo com `Stop-Process` ou `Shift+F5`, todos os processos filhos são encerrados.
 
 ## Como o projeto está sendo construído
 
@@ -61,18 +77,19 @@ Pi-Harness/
 ├── .vscode/                     configurações de debug e tasks
 ├── docs/protocol-v1.md          contrato NDJSON entre TUI e backend
 ├── src/
-│   ├── Pi.Contracts/            envelope, comandos, eventos, snapshot e constantes
+│   ├── Pi.Contracts/            envelope, comandos, eventos, snapshot, metadados e constantes
 │   ├── Pi.Core/                 abstrações, orquestrador, budget e políticas
-│   ├── Pi.Infrastructure/       Ollama, ferramentas e persistência JSON
+│   ├── Pi.Infrastructure/       Ollama, ferramentas e persistência (transcript + metadados)
 │   ├── Pi.Tui/                  Bun + OpenTUI (protocol/state/ui/telemetry + tests)
 │   ├── Pi.Harness.csproj        projeto do backend
-│   ├── Program.cs               composition root
+│   ├── Program.cs               composition root (delega ao PiRuntime)
 │   ├── appsettings.json         configuração padrão do host
 │   ├── Bridge/                  leitura/escrita NDJSON e despacho de comandos
 │   ├── Configuration/           carga de configuração e .env
 │   ├── DependencyInjection/     registro de serviços
 │   ├── Logging/                 logger de arquivo do host
-│   └── Process/                 supervisor da TUI e leitura de branch do Git
+│   ├── Process/                 supervisor, Job Object, PiRuntime e ShutdownSequence
+│   └── Server/                  serviço local NDJSON em loopback
 ├── tests/
 │   ├── Pi.Core.Tests/
 │   ├── Pi.Infrastructure.Tests/
@@ -85,7 +102,7 @@ Pi-Harness/
 └── README.md
 ```
 
-`.pi-harness/` (snapshots), `artifacts/` (binários e logs), `node_modules/` e `BACKLOG.md` são locais/ignorados pelo Git.
+`.pi-harness/` (snapshots/transcripts), `artifacts/` (binários e logs), `node_modules/` e `BACKLOG.md` são locais/ignorados pelo Git.
 
 ## Requisitos
 
@@ -125,15 +142,30 @@ dotnet run --project src/Pi.Harness.csproj
 
 ```text
 dotnet run --project src/Pi.Harness.csproj
-  └─> TuiProcessSupervisor: bun run src/index.ts
-        └─> spawn: artifacts/bin/Pi.Harness/debug/Pi.Harness.dll --bridge stdio
-              └─> NDJSON (stdin/stdout) ──> TUI
+  └─> PiRuntime (supervise)
+        └─> TuiProcessSupervisor
+              ├─> Pi.Harness --serve (loopback, endpoint em host.json)
+              └─> bun run src/index.ts (PI_HOST_ENDPOINT)
+                    └─> NDJSON v1 (socket) ──> TUI
 ```
 
-- Sem flags, o `Pi.Harness` supervisiona a TUI. Com `--bridge stdio`, ele vira o backend NDJSON.
+- Sem flags, o `PiRuntime` supervisiona: inicia `--serve` e a TUI conectada por socket.
+- Com `--serve`, o `PiRuntime` sobe apenas o serviço NDJSON em loopback.
+- Com `--bridge stdio`, o `PiRuntime` vira o backend NDJSON sobre stdin/stdout (fallback).
 - O `stdout` do backend é reservado ao protocolo; logs e diagnósticos vão para arquivos.
 - O backend reaproveita um Ollama já aberto e só inicia `ollama serve` quando não há instância respondendo (`OLLAMA_AUTO_START=1`).
 - Eventos de um mesmo `correlationId` chegam em ordem; turnos diferentes podem intercalar, mas o agente executa um por vez.
+
+## Persistência estruturada
+
+Cada sessão tem seu próprio diretório em `.pi-harness/sessions/<id>/`:
+
+| Arquivo | Conteúdo |
+|---|---|
+| `transcript.jsonl` | Mensagens append-only (uma linha JSON por mensagem). |
+| `metadata.json` | Metadados atômicos (id, model, agent, cwd, branch, timestamps). |
+
+O transcript é tolerante a linha final corrompida (ex.: crash durante escrita). O contexto derivado é calculado a partir do transcript + metadados na inicialização.
 
 ## Controles
 
@@ -163,4 +195,22 @@ Regras transversais:
 - ferramentas de escrita e shell emitem `tool_request`; sem resposta em 30 s, a decisão é negação;
 - linhas NDJSON acima de 1 MiB são rejeitadas com `invalid_message`;
 - comandos têm timeout próprio e a árvore de processos filha é encerrada quando necessário;
-- snapshots são gravados com arquivo temporário e substituição atômica.
+- transcripts e metadados são gravados com arquivo temporário e substituição atômica.
+
+## Verificação
+
+```powershell
+# Backend (.NET)
+dotnet build Pi.sln -c Debug
+dotnet test Pi.sln -c Debug
+
+# TUI (Bun)
+cd src/Pi.Tui
+bun run check:arch
+bun run typecheck
+bun test
+bun run build
+
+# Empacotamento (gera payload + instalador opcional)
+pwsh scripts/package-release.ps1 -Version 0.1.0 -SkipInstaller
+```

@@ -18,13 +18,15 @@ Contrato exclusivo entre `src/Pi.Tui` e `Pi.Harness`, independente do transporte
 | `--bridge stdio` | Fallback da TUI, testes e CI | O backend nasce e morre com a TUI (subprocesso). |
 | `--serve` | Serviço local desacoplado | Ouve em loopback, uma conexão ativa por vez. |
 
-No modo supervisor (F5), o `Pi.Harness` inicia `--serve`, espera o endpoint ficar vivo
+No modo supervisor (F5), o `PiRuntime` inicia `--serve`, espera o endpoint ficar vivo
 e só então inicia a TUI Bun com `PI_HOST_ENDPOINT` apontando para o registro. Ao sair,
 o supervisor pede o encerramento gracioso do serviço (EOF no stdin) e remove o endpoint.
 
 - **Endpoint:** `.pi-harness/runtime/host.json` (ou `PI_HOST_ENDPOINT`), com `pid`,
   `host`, `porta`, `token`, `workspace` e `startedAt`. A escrita é atômica e só o dono
   do token remove o arquivo.
+- **Lock atômico:** `host.json.lock` (aberto sem compartilhamento, excluído no fechamento)
+  impede duas instâncias simultâneas mesmo antes do endpoint ser escrito.
 - **Porta:** efêmera por padrão (`Service.Port = 0`); `PI_HOST_PORT` permite fixar para
   inspeção local. O serviço recusa `host` fora de loopback.
 - **Fallback:** sem endpoint legível, a TUI inicia o backend em stdio como antes. Se o
@@ -105,6 +107,17 @@ o supervisor pede o encerramento gracioso do serviço (EOF no stdin) e remove o 
 ```
 
 > `tool_calls` e `tool_call_id` são opcionais e só aparecem quando o turno usou ferramentas. Snapshots antigos sem esses campos continuam válidos; uma mensagem `tool` sem `tool_call_id` correspondente não é reenviada ao modelo.
+
+## Persistência estruturada
+
+A persistência em disco usa dois arquivos por sessão, separados do envelope de protocolo:
+
+| Arquivo | Conteúdo |
+|---|---|
+| `.pi-harness/sessions/<id>/transcript.jsonl` | Mensagens append-only (uma linha JSON por `SessionMessage`). |
+| `.pi-harness/sessions/<id>/metadata.json` | Metadados atômicos (`SessionMetadata`: id, model, agent, cwd, branch, timestamps, messageCount). |
+
+O transcript é tolerante a linha final corrompida (ex.: crash durante escrita). O `SessionSnapshot` é reconstruído a partir do transcript + metadados na inicialização. Sessões legadas em `.pi-harness/sessions/<id>.json` continuam sendo lidas.
 
 ## Códigos de erro
 

@@ -52,3 +52,29 @@ jobs:
       - name: Build TUI
         run: bun run build
         working-directory: src/Pi.Tui
+
+      - name: Smoke test service mode
+        run: |
+          $env:PI_SKIP_TUI = '1'
+          $env:PI_HOST_PORT = '0'
+          $process = Start-Process -FilePath 'dotnet' -ArgumentList 'run --project src/Pi.Harness.csproj -- --serve' -WorkingDirectory $PWD -PassThru -NoNewWindow
+          Start-Sleep -Seconds 5
+          $endpoint = Get-Content '.pi-harness/runtime/host.json' -Raw | ConvertFrom-Json
+          if (-not $endpoint.port -or $endpoint.port -lt 1) {
+            Write-Error "Service did not start on a valid port"
+            exit 1
+          }
+          Write-Host "Service started on port $($endpoint.port)"
+          Stop-Process -Id $process.Id -Force
+          Remove-Item '.pi-harness/runtime/host.json' -Force -ErrorAction SilentlyContinue
+        working-directory: ${{ github.workspace }}
+
+      - name: Smoke test package build
+        run: |
+          pwsh scripts/package-release.ps1 -Version 0.1.0-ci -SkipInstaller
+          if (-not (Test-Path 'artifacts/release/payload/Pi-Harness.cmd')) {
+            Write-Error "Package launcher not found"
+            exit 1
+          }
+          Write-Host "Package built successfully"
+        working-directory: ${{ github.workspace }}
