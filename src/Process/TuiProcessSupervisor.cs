@@ -41,6 +41,9 @@ public sealed class TuiProcessSupervisor
     private readonly string _root;
     private readonly string _tuiDirectory;
 
+    /// <summary>PID do processo Bun iniciado, ou 0 se ainda não foi iniciado.</summary>
+    public int BunProcessId { get; private set; }
+
     public TuiProcessSupervisor(string? root = null)
     {
         _root = root ?? RepoRoot.Find();
@@ -114,10 +117,20 @@ public sealed class TuiProcessSupervisor
             startInfo.ArgumentList.Add(argument);
         }
 
-        using var tui = System.Diagnostics.Process.Start(startInfo)
+        var tui = System.Diagnostics.Process.Start(startInfo)
             ?? throw new InvalidOperationException(string.Format(
                 PiConstants.Messages.CannotStartBunTemplate,
                 PiConstants.ProcessNames.Bun));
+
+        BunProcessId = tui.Id;
+
+#if WINDOWS
+        // Atribui o Bun ao Job Object do processo principal para que,
+        // quando o Pi for encerrado (qualquer motivo, incluindo
+        // Shift+F5 no VS Code), o kernel do Windows mate o Bun e sua
+        // árvore automaticamente.
+        WindowsJob.Assign(tui.Handle);
+#endif
 
         await Console.Error.WriteLineAsync(string.Format(
             PiConstants.Messages.TuiStartedTemplate,

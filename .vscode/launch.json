@@ -5,10 +5,11 @@
       "name": "Pi.Harness",
       "type": "coreclr",
       "request": "launch",
-      "program": "${workspaceFolder}/src/Pi.Harness.csproj",
+      "program": "${workspaceFolder}/artifacts/bin/Pi.Harness/debug/Pi.Harness.dll",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "stopAtEntry": false,
+      "preLaunchTask": "debug-prep",
       "env": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       }
