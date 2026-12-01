@@ -1,21 +1,31 @@
 # ============================================================
-# Build / artefatos de compilação (qualquer profundidade)
+# Build / artefatos de compilação e empacotamento (.NET / Inno Setup)
 # ============================================================
 [Bb]in/
 [Oo]bj/
 artifacts/
 *.binlog
 
-# Resultados de teste e cobertura
+# ============================================================
+# Resultados de teste e cobertura (xUnit / Coverlet / VSTest)
+# ============================================================
 [Tt]est[Rr]esults/
 [Cc]overage/
 *.trx
 *.coverage
 *.coveragexml
 *.opencover.xml
+coverage.cobertura.xml
 
 # ============================================================
-# IDEs / editores
+# Node / Bun (Pi.Tui)
+# ============================================================
+node_modules/
+dist/
+.bun/
+
+# ============================================================
+# IDEs e editores (mantém apenas launch.json e tasks.json)
 # ============================================================
 .vs/
 .vscode/*
@@ -41,10 +51,11 @@ cache/
 temp/
 
 # ============================================================
-# Sistema operacional
+# Sistema operacional (Windows / macOS / Linux)
 # ============================================================
-.DS_Store
 Thumbs.db
+Desktop.ini
+.DS_Store
 
 # ============================================================
 # NuGet
@@ -54,7 +65,7 @@ packages/
 *.snupkg
 
 # ============================================================
-# SEGREDOS — nunca versionar (prioridade máxima)
+# Segredos e configurações locais — nunca versionar
 # ============================================================
 .env
 .env.*
@@ -70,22 +81,17 @@ secrets.json
 id_rsa*
 
 # ============================================================
-# Modelos locais e áudio — binários nunca versionados
+# Modelos locais e áudio (binários pesados)
 # ============================================================
-**/Models/*.bin
 **/VoiceModels/
 *.bin
+*.gguf
+*.onnx
 *.wav
 *.mp3
 
-# Preferências locais e snapshots de sessão (perfil do usuário)
+# ============================================================
+# Estado local e documentos de trabalho do Pi-Harness
+# ============================================================
 .pi-harness/
-
-# Backlog local de engenharia (documento de trabalho, não versionado)
 BACKLOG.md
-
-# ============================================================
-# Node/Bun (TUI)
-# ============================================================
-src/Pi.Tui/node_modules/
-src/Pi.Tui/dist/

@@ -2,40 +2,16 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Pi — Debug (tudo)",
+      "name": "Pi.Harness",
       "type": "coreclr",
       "request": "launch",
-      "program": "${workspaceFolder}/artifacts/bin/Pi.Harness/debug/Pi.Harness.dll",
+      "program": "${workspaceFolder}/src/Pi.Harness.csproj",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
-      "preLaunchTask": "debug-prep",
       "stopAtEntry": false,
       "env": {
-        "PI_DEBUG": "1",
-        "DOTNET_ENVIRONMENT": "Development",
-        "PI_TUI_INSPECT": "9229"
+        "ASPNETCORE_ENVIRONMENT": "Development"
       }
-    },
-    {
-      "name": "Pi.Harness — Anexar ao backend",
-      "type": "coreclr",
-      "request": "attach",
-      "processId": "${command:pickProcess}"
-    },
-    {
-      "name": "TUI — Attach (9229)",
-      "type": "node",
-      "request": "attach",
-      "port": 9229,
-      "restart": false,
-      "skipFiles": ["<node_internals>/**"]
-    }
-  ],
-  "compounds": [
-    {
-      "name": "Pi — Debug (C# + TUI)",
-      "configurations": ["Pi — Debug (tudo)", "TUI — Attach (9229)"],
-      "stopAll": true
     }
   ]
 }
