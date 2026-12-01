@@ -30,6 +30,8 @@ public static partial class PiConstants
         public const string SessionDirectory = ".pi-harness/sessions";
         public const int DecisionTimeoutSeconds = Timeouts.DecisionSeconds;
         public const int ExecutionTimeoutSeconds = Timeouts.ExecutionSeconds;
+        public const string ServiceHost = "127.0.0.1";
+        public const int ServicePort = 0;
     }
 
     /// <summary>Nomes de arquivos, diretórios, sufixos e prefixos de caminho.</summary>
@@ -64,6 +66,9 @@ public static partial class PiConstants
         public const string ArtifactsFolderName = "artifacts";
         public const string DebugFolderName = "debug";
         public const string HostLogFileName = "pi-host.log";
+        public const string HarnessFolderName = ".pi-harness";
+        public const string RuntimeFolderName = "runtime";
+        public const string ServiceEndpointFileName = "host.json";
         public const char WindowsSeparator = '\\';
         public const char UnixSeparator = '/';
         public static readonly char[] SessionIdSafeSpecialCharacters = ['-', '_'];
@@ -113,6 +118,7 @@ public static partial class PiConstants
         public const string PiDebugLogDir = "PI_DEBUG_LOG_DIR";
         public const string PiWorkspace = "PI_WORKSPACE";
         public const string PiBackendDll = "PI_BACKEND_DLL";
+        public const string PiHostPort = "PI_HOST_PORT";
         public const string PiSkipTui = "PI_SKIP_TUI";
         public const string PiTuiInspect = "PI_TUI_INSPECT";
         public const string PiHostLog = "PI_HOST_LOG";
@@ -130,5 +136,6 @@ public static partial class PiConstants
         public const string AgentSection = "Agent";
         public const string ToolsSection = "Tools";
         public const string SessionsSection = "Sessions";
+        public const string ServiceSection = "Service";
     }
 }

@@ -9,6 +9,7 @@ using Pi.Harness.Bridge;
 using Pi.Harness.Configuration;
 using Pi.Harness.DependencyInjection;
 using Pi.Harness.Process;
+using Pi.Harness.Server;
 using Pi.Infrastructure.Llm;
 
 #if WINDOWS
@@ -76,7 +77,7 @@ internal static class WindowsJob
 EnvFileLoader.Load();
 
 var cli = CliArgumentsParser.Parse(args);
-if (!cli.UseBridge)
+if (cli.Mode == CliMode.Supervise)
 {
     var supervisor = new TuiProcessSupervisor();
 
@@ -100,10 +101,13 @@ builder.Services
     .AddPiHostCore(configuration)
     .AddOllamaIntegration(configuration)
     .AddAgentTools(configuration)
-    .AddHostBridge();
+    .AddHostBridge(cli.Mode, configuration.Service);
 
 var host = builder.Build();
 var bootstrapper = host.Services.GetRequiredService<OllamaBootstrapper>();
+LocalHostServer? server = cli.Mode == CliMode.Serve
+    ? host.Services.GetRequiredService<LocalHostServer>()
+    : null;
 
 // Rede de segurança: o shutdown normal já chama StopOnExit no finally, mas
 // saídas controladas pelo processo também devem limpar o Ollama local.
@@ -115,10 +119,32 @@ Console.CancelKeyPress += (_, eventArgs) =>
     host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
 };
 
-await host.StartAsync();
+if (server is not null)
+{
+    // Antes de subir o Ollama: se outra instância já atende, esta apenas encerra.
+    try
+    {
+        await server.StartAsync(CancellationToken.None);
+    }
+    catch (ServiceAlreadyRunningException ex)
+    {
+        await Console.Error.WriteLineAsync(
+            $"{PiConstants.Protocol.HostLogPrefix}{ex.Message}");
+        return 0;
+    }
+
+    await Console.Error.WriteLineAsync(string.Format(
+        PiConstants.Messages.ServiceStartedTemplate,
+        PiConstants.Protocol.HostLogPrefix,
+        configuration.Service.Host,
+        server.Port,
+        configuration.Service.EndpointPath));
+}
 
 try
 {
+    await host.StartAsync();
+
     await bootstrapper.StartAsync(CancellationToken.None);
 
     // Depois de garantir o servidor, consulta o num_ctx real do modelo; falha é silenciosa.
@@ -126,15 +152,28 @@ try
         .GetContextWindowAsync(CancellationToken.None);
     host.Services.GetRequiredService<ContextBudgetManager>().SetModelContextLimit(detectedContext);
 
-    await host.Services.GetRequiredService<AgentOrchestrator>().InitializeAsync(CancellationToken.None);
-
     var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
-    await host.Services.GetRequiredService<CommandDispatcher>().RunAsync(lifetime.ApplicationStopping);
+
+    if (server is not null)
+    {
+        // O snapshot inicial é enviado quando o cliente se conecta (ClientSession).
+        await server.RunAsync(lifetime.ApplicationStopping);
+    }
+    else
+    {
+        await host.Services.GetRequiredService<AgentOrchestrator>().InitializeAsync(CancellationToken.None);
+        await host.Services.GetRequiredService<CommandDispatcher>().RunAsync(lifetime.ApplicationStopping);
+    }
 }
 finally
 {
+    if (server is not null)
+    {
+        await server.StopAsync();
+    }
+
     await host.StopAsync(CancellationToken.None);
-    host.Services.GetRequiredService<OllamaBootstrapper>().StopOnExit();
+    bootstrapper.StopOnExit();
 }
 
 return 0;

@@ -101,6 +101,13 @@ public static partial class PiConstants
         public const string UnknownCommandTemplate = "Comando desconhecido: {0}";
         public const string InvalidPayloadTemplate = "Payload inválido: {0}";
         public const string NdjsonLineTooLongTemplate = "Linha NDJSON acima do limite de {0} bytes.";
+        public const string ServiceAlreadyRunningTemplate =
+            "Já existe um serviço ativo em {0}:{1} (pid {2}).";
+        public const string ServiceStartedTemplate =
+            "{0}serviço local ouvindo em {1}:{2} (endpoint {3}).";
+        public const string ServiceHostNotLoopbackTemplate =
+            "O serviço local só pode ouvir em loopback: {0}";
+        public const string ServiceNotStarted = "O serviço local não foi iniciado.";
         public const string LogLineTemplate = "{0} [{1}] {2}: {3}";
 
         // Mensagens de log: os placeholders nomeados são preservados para o ILogger.
@@ -124,5 +131,14 @@ public static partial class PiConstants
         public const string LogBridgeReadFailure = "Falha ao ler stdin da ponte";
         public const string LogNdjsonLineTooLong = "Linha NDJSON acima do limite de bytes";
         public const string LogDispatchFailure = "Falha ao despachar {Type}";
+        public const string LogDispatcherShutdownTimeout =
+            "Turnos pendentes não terminaram dentro do prazo de encerramento";
+        public const string LogServiceStarted = "Serviço local ouvindo em {Host}:{Port} (endpoint {Endpoint})";
+        public const string LogServiceStopped = "Serviço local encerrado";
+        public const string LogServiceStaleEndpoint = "Endpoint obsoleto removido: {Endpoint}";
+        public const string LogServiceClientConnected = "Cliente conectado ao serviço local";
+        public const string LogServiceClientDisconnected = "Cliente desconectado do serviço local";
+        public const string LogServiceClientFailure = "Falha ao atender cliente do serviço local";
+        public const string LogServiceEventFailure = "Falha ao enviar evento ao cliente do serviço local";
     }
 }

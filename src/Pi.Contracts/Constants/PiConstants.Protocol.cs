@@ -143,6 +143,7 @@ public static partial class PiConstants
         public const string BridgeFlag = "--bridge";
         public const string BridgeFlagPrefix = "--bridge=";
         public const string BridgeTransportStdio = "stdio";
+        public const string ServeFlag = "--serve";
         public const string InspectorFlagPrefix = "--inspect=";
         public const string HostLogPrefix = "[Pi.Harness] ";
         public const string UnknownBranch = "—";

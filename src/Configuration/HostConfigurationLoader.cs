@@ -22,11 +22,14 @@ public static class HostConfigurationLoader
                     ?? new ToolSettings();
         var sessions = configuration.GetSection(PiConstants.Configuration.SessionsSection).Get<SessionSettings>()
                        ?? new SessionSettings();
+        var service = configuration.GetSection(PiConstants.Configuration.ServiceSection).Get<ServiceSettings>()
+                      ?? new ServiceSettings();
 
-        ApplyEnvironment(ollama, agent, tools, sessions);
+        ApplyEnvironment(ollama, agent, tools, sessions, service);
 
         var workspace = Path.GetFullPath(
             Environment.GetEnvironmentVariable(PiConstants.Env.PiWorkspace) ?? Directory.GetCurrentDirectory());
+        service.ResolveEndpointPath(workspace);
         var sandbox = new WorkspaceSandboxPolicy(workspace, tools.AllowedFolders, tools.AllowShell);
 
         var initialSession = SessionSnapshot.Create(
@@ -42,6 +45,7 @@ public static class HostConfigurationLoader
             agent,
             tools,
             sessions,
+            service,
             workspace,
             sandbox,
             new AgentSettings(
@@ -57,7 +61,8 @@ public static class HostConfigurationLoader
         OllamaSettings ollama,
         AgentRuntimeSettings agent,
         ToolSettings tools,
-        SessionSettings sessions)
+        SessionSettings sessions,
+        ServiceSettings service)
     {
         ollama.BaseUrl = Environment.GetEnvironmentVariable(PiConstants.Env.OllamaBaseUrl) ?? ollama.BaseUrl;
         ollama.Model = Environment.GetEnvironmentVariable(PiConstants.Env.PiModel) ?? ollama.Model;
@@ -79,6 +84,15 @@ public static class HostConfigurationLoader
 
         sessions.Directory =
             Environment.GetEnvironmentVariable(PiConstants.Env.PiSessionDir) ?? sessions.Directory;
+
+        if (int.TryParse(
+                Environment.GetEnvironmentVariable(PiConstants.Env.PiHostPort),
+                out var hostPort) &&
+            hostPort is >= 0 and <= 65535)
+        {
+            service.Port = hostPort;
+        }
+
         tools.AllowShell = ParseBool(
             Environment.GetEnvironmentVariable(PiConstants.Env.PiAllowShell),
             tools.AllowShell);

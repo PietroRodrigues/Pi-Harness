@@ -1,11 +1,12 @@
-// Roteamento tipado dos comandos da TUI para o Pi.Core, com tratamento de
-// linhas corrompidas e cancelamento sem derrubar o host.
+// Roteamento tipado dos comandos da TUI para o Pi.Core. O CommandRouter não
+// conhece o transporte; o CommandDispatcher o alimenta a partir do stdin.
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Pi.Contracts.Constants;
 using Pi.Contracts.Protocol;
+using Pi.Core.Abstractions;
 using Pi.Core.Engine;
 
 namespace Pi.Harness.Bridge;
@@ -13,13 +14,10 @@ namespace Pi.Harness.Bridge;
 public sealed class CommandDispatcher(
     NdjsonReader reader,
     NdjsonWriter writer,
-    AgentOrchestrator orchestrator,
-    ToolExecutionCoordinator tools,
+    CommandRouter router,
     IHostApplicationLifetime lifetime,
     ILogger<CommandDispatcher> logger)
 {
-    private readonly ConcurrentDictionary<string, Task> _running = new(StringComparer.Ordinal);
-
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         try
@@ -59,25 +57,56 @@ public sealed class CommandDispatcher(
                     continue;
                 }
 
-                await DispatchAsync(line, cancellationToken);
+                await router.DispatchAsync(line, cancellationToken);
             }
         }
         finally
         {
-            await orchestrator.InterruptAsync(PiConstants.Protocol.ShutdownReason, CancellationToken.None);
-
-            var pending = _running.Values.ToArray();
-            if (pending.Length > 0)
-            {
-                await Task.WhenAll(pending).WaitAsync(
-                    TimeSpan.FromSeconds(PiConstants.Timeouts.DispatcherShutdownSeconds));
-            }
-
+            await router.DrainAsync();
             lifetime.StopApplication();
         }
     }
 
-    private async Task DispatchAsync(string line, CancellationToken cancellationToken)
+    private Task PublishErrorAsync(string correlationId, string code, string message) =>
+        writer.WriteAsync(
+            EventTypes.ErrorEvent,
+            new ErrorInfo(code, message),
+            correlationId,
+            CancellationToken.None);
+}
+
+/// <summary>Decodifica um envelope NDJSON e executa o comando correspondente.</summary>
+public sealed class CommandRouter(
+    AgentOrchestrator orchestrator,
+    ToolExecutionCoordinator tools,
+    IEventSink sink,
+    ILogger<CommandRouter> logger)
+{
+    private readonly ConcurrentDictionary<string, Task> _running = new(StringComparer.Ordinal);
+
+    /// <summary>Interrompe o turno ativo e aguarda os turnos pendentes com prazo.</summary>
+    public async Task DrainAsync()
+    {
+        await orchestrator.InterruptAsync(PiConstants.Protocol.ShutdownReason, CancellationToken.None);
+
+        var pending = _running.Values.ToArray();
+        if (pending.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await Task.WhenAll(pending).WaitAsync(
+                TimeSpan.FromSeconds(PiConstants.Timeouts.DispatcherShutdownSeconds));
+        }
+        catch (TimeoutException)
+        {
+            logger.LogWarning(PiConstants.Messages.LogDispatcherShutdownTimeout);
+        }
+    }
+
+    public async Task DispatchAsync(string line, CancellationToken cancellationToken)
     {
         ProtocolEnvelope envelope;
 
@@ -161,7 +190,7 @@ public sealed class CommandDispatcher(
     }
 
     private Task PublishErrorAsync(string correlationId, string code, string message) =>
-        writer.WriteAsync(
+        sink.PublishAsync(
             EventTypes.ErrorEvent,
             new ErrorInfo(code, message),
             correlationId,

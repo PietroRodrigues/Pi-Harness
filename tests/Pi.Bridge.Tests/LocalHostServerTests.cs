@@ -1,0 +1,288 @@
+// Serviço local: round-trip NDJSON real em loopback, posse do endpoint e
+// recusa de segunda instância sem derrubar a primeira.
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.CompilerServices;
+using System.Text;
+using Microsoft.Extensions.Logging.Abstractions;
+using Pi.Contracts.Constants;
+using Pi.Contracts.Models;
+using Pi.Contracts.Protocol;
+using Pi.Core.Abstractions;
+using Pi.Core.Engine;
+using Pi.Harness.Bridge;
+using Pi.Harness.Configuration;
+using Pi.Harness.Server;
+using Xunit;
+
+namespace Pi.Bridge.Tests;
+
+public class LocalHostServerTests
+{
+    [Fact]
+    public async Task PromptSubmit_ProduzSnapshotEDeltas_NoLoopback()
+    {
+        using var temp = new TempWorkspace();
+        var settings = Settings(temp);
+        var server = CreateServer(settings, "Olá do teste");
+
+        await server.StartAsync();
+        Assert.True(File.Exists(settings.EndpointPath));
+
+        var endpoint = await HostEndpoint.TryReadAsync(settings.EndpointPath);
+        Assert.NotNull(endpoint);
+        Assert.Equal(server.Port, endpoint!.Port);
+        Assert.Equal(Environment.ProcessId, endpoint.Pid);
+        Assert.NotEmpty(endpoint.Token);
+
+        using var run = new CancellationTokenSource();
+        var runTask = server.RunAsync(run.Token);
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, server.Port);
+        using var stream = client.GetStream();
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
+
+        var snapshot = await ReadEnvelopeAsync(reader, EventTypes.SessionSnapshot);
+        Assert.Equal("default", snapshot.Read<SessionSnapshotEvent>().Session.Id);
+
+        await writer.WriteLineAsync(ProtocolEnvelope.Create(
+            CommandTypes.PromptSubmit,
+            new PromptSubmit("oi"),
+            "corr-1").ToJson());
+
+        var received = new StringBuilder();
+        while (true)
+        {
+            var envelope = await ReadEnvelopeAsync(reader, type: null);
+            if (envelope.Type != EventTypes.StreamDelta)
+            {
+                continue;
+            }
+
+            var delta = envelope.Read<StreamDelta>();
+            received.Append(delta.Text);
+            if (delta.Final)
+            {
+                break;
+            }
+        }
+
+        Assert.Contains("Olá do teste", received.ToString(), StringComparison.Ordinal);
+
+        await ShutdownAsync(server, run, runTask);
+        Assert.False(File.Exists(settings.EndpointPath));
+    }
+
+    [Fact]
+    public async Task SegundaInstancia_DetectaEndpointAtivo_SemDerrubarPrimeira()
+    {
+        using var temp = new TempWorkspace();
+        var settings = Settings(temp);
+        var first = CreateServer(settings, "ok");
+        await first.StartAsync();
+
+        var second = CreateServer(settings, "ok");
+        await Assert.ThrowsAsync<ServiceAlreadyRunningException>(() => second.StartAsync());
+        await second.StopAsync();
+
+        var endpoint = await HostEndpoint.TryReadAsync(settings.EndpointPath);
+        Assert.NotNull(endpoint);
+        Assert.Equal(first.Port, endpoint!.Port);
+        Assert.True(File.Exists(settings.EndpointPath));
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, endpoint.Port);
+
+        await first.StopAsync();
+        Assert.False(File.Exists(settings.EndpointPath));
+    }
+
+    [Fact]
+    public async Task EndpointObsoleto_EhSubstituidoPelaNovaInstancia()
+    {
+        using var temp = new TempWorkspace();
+        var settings = Settings(temp);
+        Directory.CreateDirectory(Path.GetDirectoryName(settings.EndpointPath)!);
+        await HostEndpoint.WriteAsync(
+            settings.EndpointPath,
+            new HostEndpointInfo(
+                12345,
+                "127.0.0.1",
+                ClosedPort(),
+                "stale",
+                temp.Root,
+                DateTimeOffset.UtcNow.ToString(PiConstants.Formats.TimestampRoundtrip)));
+
+        var server = CreateServer(settings, "ok");
+        await server.StartAsync();
+
+        var endpoint = await HostEndpoint.TryReadAsync(settings.EndpointPath);
+        Assert.NotNull(endpoint);
+        Assert.NotEqual("stale", endpoint!.Token);
+        Assert.Equal(server.Port, endpoint.Port);
+
+        await server.StopAsync();
+        Assert.False(File.Exists(settings.EndpointPath));
+    }
+
+    [Fact]
+    public async Task HostNaoLoopback_EhRejeitado()
+    {
+        using var temp = new TempWorkspace();
+        var settings = Settings(temp);
+        settings.Host = "0.0.0.0";
+        var server = CreateServer(settings, "ok");
+
+        await Assert.ThrowsAsync<ArgumentException>(() => server.StartAsync());
+        Assert.False(File.Exists(settings.EndpointPath));
+    }
+
+    private static LocalHostServer CreateServer(ServiceSettings settings, string response)
+    {
+        var sink = new ClientEventSink(NullLogger<ClientEventSink>.Instance);
+        var agentSettings = new AgentSettings("prompt de teste", PiConstants.Defaults.ContextWindowTokens, 20);
+        var budget = new ContextBudgetManager(agentSettings);
+        var tools = new ToolExecutionCoordinator(
+            [],
+            new AllowAllPolicy(),
+            sink,
+            decisionTimeoutSeconds: PiConstants.Timeouts.MinimumSeconds,
+            executionTimeoutSeconds: PiConstants.Timeouts.MinimumSeconds);
+        var repository = new InMemorySessionRepository();
+        var orchestrator = new AgentOrchestrator(
+            new StubProvider(response),
+            budget,
+            tools,
+            repository,
+            sink,
+            agentSettings,
+            SessionSnapshot.Create(
+                "default",
+                "stub",
+                PiConstants.Defaults.AgentName,
+                settings.Workspace,
+                PiConstants.Protocol.UnknownBranch));
+        var router = new CommandRouter(orchestrator, tools, sink, NullLogger<CommandRouter>.Instance);
+        var session = new ClientSession(sink, router, orchestrator, NullLogger<ClientSession>.Instance);
+
+        return new LocalHostServer(settings, session.RunAsync, NullLogger<LocalHostServer>.Instance);
+    }
+
+    private static ServiceSettings Settings(TempWorkspace temp)
+    {
+        var settings = new ServiceSettings
+        {
+            Host = PiConstants.Defaults.ServiceHost,
+            Port = PiConstants.Defaults.ServicePort,
+            EndpointFile = Path.Combine(temp.Root, "runtime", "host.json")
+        };
+        settings.ResolveEndpointPath(temp.Root);
+        return settings;
+    }
+
+    private static async Task<ProtocolEnvelope> ReadEnvelopeAsync(StreamReader reader, string? type)
+    {
+        while (true)
+        {
+            var line = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            if (line is null)
+            {
+                throw new InvalidOperationException("Conexão encerrada antes do evento esperado.");
+            }
+
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                continue;
+            }
+
+            var envelope = ProtocolEnvelope.Parse(line);
+            if (type is null || envelope.Type == type)
+            {
+                return envelope;
+            }
+        }
+    }
+
+    private static async Task ShutdownAsync(
+        LocalHostServer server,
+        CancellationTokenSource run,
+        Task runTask)
+    {
+        run.Cancel();
+        await server.StopAsync();
+        await runTask.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    private static int ClosedPort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    private sealed class StubProvider(string text) : ILlmProvider
+    {
+        public string ModelName => "stub";
+
+        public Task<string> SendAsync(string prompt, CancellationToken cancellationToken = default) =>
+            Task.FromResult(text);
+
+        public async IAsyncEnumerable<LlmChunk> StreamAsync(
+            string prompt,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return new LlmChunk(text, Done: true, PromptEvalCount: 1, EvalCount: 1);
+        }
+    }
+
+    private sealed class InMemorySessionRepository : ISessionRepository
+    {
+        private readonly Dictionary<string, SessionSnapshot> _items = new(StringComparer.Ordinal);
+
+        public Task<SessionSnapshot?> GetAsync(string id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_items.TryGetValue(id, out var snapshot) ? snapshot : null);
+
+        public Task SaveAsync(SessionSnapshot snapshot, CancellationToken cancellationToken = default)
+        {
+            _items[snapshot.Id] = snapshot;
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>(_items.Keys.ToList());
+    }
+
+    private sealed class AllowAllPolicy : IPermissionPolicy
+    {
+        public PermissionDecision Decide(IAgentTool tool, string input) => PermissionDecision.Allow;
+    }
+
+    private sealed class TempWorkspace : IDisposable
+    {
+        public string Root { get; } = Path.Combine(
+            Path.GetTempPath(),
+            "pi-harness-server-tests",
+            Guid.NewGuid().ToString("N"));
+
+        public void Dispose()
+        {
+            try
+            {
+                if (Directory.Exists(Root))
+                {
+                    Directory.Delete(Root, recursive: true);
+                }
+            }
+            catch (IOException)
+            {
+                // Best-effort: o teste já validou o comportamento.
+            }
+        }
+    }
+}

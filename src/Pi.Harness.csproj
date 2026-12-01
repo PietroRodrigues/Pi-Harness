@@ -13,6 +13,7 @@
     <Compile Include="DependencyInjection/**/*.cs" />
     <Compile Include="Logging/**/*.cs" />
     <Compile Include="Process/**/*.cs" />
+    <Compile Include="Server/**/*.cs" />
   </ItemGroup>
 
   <ItemGroup>

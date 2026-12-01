@@ -1,12 +1,13 @@
 // Registros do Composition Root agrupados por responsabilidade.
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Pi.Contracts.Constants;
-using Pi.Contracts.Protocol;
 using Pi.Core.Abstractions;
 using Pi.Core.Engine;
 using Pi.Core.Policies;
 using Pi.Harness.Bridge;
 using Pi.Harness.Configuration;
+using Pi.Harness.Server;
 using Pi.Infrastructure.Llm;
 using Pi.Infrastructure.Persistence;
 using Pi.Infrastructure.Tools;
@@ -71,12 +72,31 @@ public static class HostServiceCollectionExtensions
         return services;
     }
 
-    public static IServiceCollection AddHostBridge(this IServiceCollection services)
+    // O transporte é o único ponto que muda entre os modos stdio e serviço local.
+    public static IServiceCollection AddHostBridge(
+        this IServiceCollection services,
+        CliMode mode,
+        ServiceSettings service)
     {
+        services.AddSingleton<AgentOrchestrator>();
+        services.AddSingleton<CommandRouter>();
+
+        if (mode == CliMode.Serve)
+        {
+            services.AddSingleton<ClientEventSink>();
+            services.AddSingleton<IEventSink>(provider => provider.GetRequiredService<ClientEventSink>());
+            services.AddSingleton<ClientSession>();
+            services.AddSingleton(provider => new LocalHostServer(
+                service,
+                (connection, cancellationToken) =>
+                    provider.GetRequiredService<ClientSession>().RunAsync(connection, cancellationToken),
+                provider.GetRequiredService<ILogger<LocalHostServer>>()));
+            return services;
+        }
+
         services.AddSingleton(new NdjsonReader(Console.In));
         services.AddSingleton(new NdjsonWriter(Console.Out));
         services.AddSingleton<IEventSink, NdjsonEventSink>();
-        services.AddSingleton<AgentOrchestrator>();
         services.AddSingleton<CommandDispatcher>();
         return services;
     }
