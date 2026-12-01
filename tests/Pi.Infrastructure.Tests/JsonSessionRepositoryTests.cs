@@ -26,7 +26,9 @@ public class JsonSessionRepositoryTests
             Assert.NotNull(loaded);
             Assert.Equal("oi", Assert.Single(loaded!.Messages).Text);
             Assert.Equal(["s1"], ids);
-            Assert.Single(Directory.GetFiles(directory, "*.json"));
+            Assert.True(Directory.Exists(Path.Combine(directory, "s1")));
+            Assert.True(File.Exists(Path.Combine(directory, "s1", "metadata.json")));
+            Assert.True(File.Exists(Path.Combine(directory, "s1", "transcript.jsonl")));
         }
         finally
         {
@@ -46,7 +48,8 @@ public class JsonSessionRepositoryTests
 
             await sut.SaveAsync(snapshot);
 
-            Assert.Single(Directory.GetFiles(directory, "*.json"));
+            var sanitized = new string("../../fora".Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
+            Assert.True(Directory.Exists(Path.Combine(directory, sanitized)));
             Assert.Null(await sut.GetAsync("inexistente"));
         }
         finally

@@ -1,5 +1,5 @@
 // Loop principal do agente: um turno por vez, cancelamento por correlationId,
-// streaming de delta, tool calling e persistência do snapshot da sessão.
+// streaming de delta, tool calling e persistência append-only do transcript.
 using System.Text;
 using Pi.Contracts.Constants;
 using Pi.Contracts.Models;
@@ -86,17 +86,19 @@ public sealed class AgentOrchestrator(
             });
             await PublishFinalAsync(correlationId);
             await PublishSnapshotAsync(CancellationToken.None);
-            await sessions.SaveAsync(Snapshot, CancellationToken.None);
+            await SaveMetadataAsync(CancellationToken.None);
         }
         catch (OperationCanceledException) when (turn.IsCancellationRequested)
         {
             await PublishFinalAsync(correlationId);
             await PublishSnapshotAsync(CancellationToken.None);
+            await SaveMetadataAsync(CancellationToken.None);
         }
         catch (Exception ex)
         {
             await PublishErrorAsync(correlationId, ErrorCodes.LlmFailure, ex.Message);
             await PublishFinalAsync(correlationId);
+            await SaveMetadataAsync(CancellationToken.None);
         }
         finally
         {
@@ -197,6 +199,9 @@ public sealed class AgentOrchestrator(
             SessionMessage.Create(PiConstants.Roles.User, userText)
         };
 
+        // Append do usuário ao transcript.
+        await sessions.AppendAsync(_session.Id, working[^1], null, cancellationToken);
+
         var definitions = _tools.Select(ToDefinition).ToList();
         var response = new StringBuilder();
         var executedTools = 0;
@@ -286,6 +291,9 @@ public sealed class AgentOrchestrator(
                 string.Empty,
                 toolCalls: calls.Select(ToSessionToolCall).ToList()));
 
+            // Append do assistant com tool calls ao transcript.
+            await sessions.AppendAsync(_session.Id, working[^1], null, cancellationToken);
+
             foreach (var call in calls)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -303,6 +311,9 @@ public sealed class AgentOrchestrator(
                     toolCallId: call.Id));
                 messages.Add(new LlmMessage(PiConstants.Roles.Tool, resultText, call.Id));
                 executedTools++;
+
+                // Append do resultado da ferramenta ao transcript.
+                await sessions.AppendAsync(_session.Id, working[^1], null, cancellationToken);
             }
 
             if (iteration == PiConstants.Limits.MaxToolIterations)
@@ -333,8 +344,29 @@ public sealed class AgentOrchestrator(
         }
 
         working.Add(SessionMessage.Create(PiConstants.Roles.Assistant, response.ToString()));
+
+        // Append da resposta final do assistant ao transcript.
+        await sessions.AppendAsync(_session.Id, working[^1], null, cancellationToken);
+
         var current = Volatile.Read(ref _session);
         Volatile.Write(ref _session, current with { Messages = [.. working] });
+    }
+
+    private async Task SaveMetadataAsync(CancellationToken cancellationToken)
+    {
+        var current = Volatile.Read(ref _session);
+        var metadata = new SessionMetadata(
+            current.Id,
+            current.Model,
+            current.Agent,
+            current.Cwd,
+            current.Branch,
+            current.UpdatedAt,
+            DateTimeOffset.UtcNow.ToString(PiConstants.Formats.TimestampRoundtrip),
+            current.Messages.Count);
+
+        // Atualiza apenas metadados (o transcript já foi appendado durante o turno).
+        await sessions.UpdateMetadataAsync(metadata, cancellationToken);
     }
 
     private static LlmMessage ToLlmMessage(SessionMessage message) =>

@@ -1,5 +1,5 @@
-// Persistência atômica de snapshots em JSON. Nunca escreve diretamente no arquivo
-// final: grava temporário e troca com File.Move(overwrite: true).
+// Persistência estruturada de sessões: transcript append-only JSONL + metadados
+// atômicos em JSON. Lê o legado .json (snapshot único) e delega ao novo layout.
 using System.Text.Json;
 using Pi.Contracts.Constants;
 using Pi.Contracts.Models;
@@ -12,49 +12,130 @@ public sealed class JsonSessionRepository(SessionSettings settings) : ISessionRe
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private string DirectoryPath => Path.GetFullPath(
-        Path.IsPathRooted(settings.Directory)
-            ? settings.Directory
-            : Path.Combine(System.IO.Directory.GetCurrentDirectory(), settings.Directory));
+    private string DirectoryPath => SessionPaths.Root(settings.Directory);
 
     public async Task<SessionSnapshot?> GetAsync(string id, CancellationToken cancellationToken = default)
     {
-        var path = PathFor(id);
-        if (!File.Exists(path))
+        // Novo layout: sessions/<id>/transcript.jsonl + metadata.json
+        var metadataPath = SessionPaths.MetadataPath(settings.Directory, id);
+        var transcriptPath = SessionPaths.TranscriptPath(settings.Directory, id);
+
+        if (File.Exists(metadataPath))
+        {
+            var metadata = await ReadMetadataAsync(metadataPath, cancellationToken);
+            var messages = await TranscriptStore.ReadAllAsync(transcriptPath, cancellationToken);
+
+            return new SessionSnapshot(
+                metadata.Id,
+                metadata.Model,
+                metadata.Agent,
+                metadata.Cwd,
+                metadata.Branch,
+                [.. messages],
+                new ContextUsage(0, PiConstants.Defaults.ContextWindowTokens, 0),
+                metadata.UpdatedAt);
+        }
+
+        // Transcript sem metadata: reconstrói com valores padrão.
+        if (File.Exists(transcriptPath))
+        {
+            var messages = await TranscriptStore.ReadAllAsync(transcriptPath, cancellationToken);
+            return new SessionSnapshot(
+                id,
+                PiConstants.Defaults.Model,
+                PiConstants.Defaults.AgentName,
+                string.Empty,
+                PiConstants.Protocol.UnknownBranch,
+                [.. messages],
+                new ContextUsage(0, PiConstants.Defaults.ContextWindowTokens, 0),
+                DateTimeOffset.UtcNow.ToString(PiConstants.Formats.TimestampRoundtrip));
+        }
+
+        // Legado: sessions/<id>.json (snapshot único)
+        var legacyPath = SessionPaths.LegacyPath(settings.Directory, id);
+        if (!File.Exists(legacyPath))
         {
             return null;
         }
 
-        await using var stream = File.OpenRead(path);
+        await using var stream = File.OpenRead(legacyPath);
         return await JsonSerializer.DeserializeAsync<SessionSnapshot>(stream, Json, cancellationToken);
     }
 
     public async Task SaveAsync(SessionSnapshot snapshot, CancellationToken cancellationToken = default)
     {
-        var directory = DirectoryPath;
-        System.IO.Directory.CreateDirectory(directory);
+        // Escreve o snapshot completo no novo layout: transcript + metadata atômico.
+        var transcriptPath = SessionPaths.TranscriptPath(settings.Directory, snapshot.Id);
+        var metadataPath = SessionPaths.MetadataPath(settings.Directory, snapshot.Id);
 
-        var final = PathFor(snapshot.Id);
-        var temporary = final + PiConstants.Paths.TemporarySuffix +
-                        Guid.NewGuid().ToString(PiConstants.Formats.GuidN);
+        // Recria o transcript a partir das mensagens do snapshot.
+        var directory = Path.GetDirectoryName(transcriptPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            System.IO.Directory.CreateDirectory(directory);
+        }
+
+        var temporaryTranscript = transcriptPath + PiConstants.Paths.TemporarySuffix +
+                                  Guid.NewGuid().ToString(PiConstants.Formats.GuidN);
 
         try
         {
-            await using (var stream = File.Create(temporary))
+            // Escreve transcript temporário e troca atomicamente.
+            await using (var stream = File.Create(temporaryTranscript))
             {
-                await JsonSerializer.SerializeAsync(stream, snapshot, Json, cancellationToken);
+                foreach (var message in snapshot.Messages)
+                {
+                    var line = JsonSerializer.Serialize(message, Json) + PiConstants.Protocol.LineFeed;
+                    await stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(line), cancellationToken);
+                }
+
                 await stream.FlushAsync(cancellationToken);
             }
 
-            File.Move(temporary, final, overwrite: true);
+            File.Move(temporaryTranscript, transcriptPath, overwrite: true);
+
+            var metadata = new SessionMetadata(
+                snapshot.Id,
+                snapshot.Model,
+                snapshot.Agent,
+                snapshot.Cwd,
+                snapshot.Branch,
+                snapshot.UpdatedAt,
+                snapshot.UpdatedAt,
+                snapshot.Messages.Count);
+
+            await WriteMetadataAtomicAsync(metadataPath, metadata, cancellationToken);
         }
         finally
         {
-            if (File.Exists(temporary))
+            if (File.Exists(temporaryTranscript))
             {
-                File.Delete(temporary);
+                File.Delete(temporaryTranscript);
             }
         }
+    }
+
+    public async Task AppendAsync(
+        string id,
+        SessionMessage message,
+        SessionMetadata? metadata = null,
+        CancellationToken cancellationToken = default)
+    {
+        var transcriptPath = SessionPaths.TranscriptPath(settings.Directory, id);
+        var metadataPath = SessionPaths.MetadataPath(settings.Directory, id);
+
+        await TranscriptStore.AppendAsync(transcriptPath, message, cancellationToken);
+
+        if (metadata is not null)
+        {
+            await WriteMetadataAtomicAsync(metadataPath, metadata, cancellationToken);
+        }
+    }
+
+    public async Task UpdateMetadataAsync(SessionMetadata metadata, CancellationToken cancellationToken = default)
+    {
+        var metadataPath = SessionPaths.MetadataPath(settings.Directory, metadata.Id);
+        await WriteMetadataAtomicAsync(metadataPath, metadata, cancellationToken);
     }
 
     public Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellationToken = default)
@@ -64,29 +145,86 @@ public sealed class JsonSessionRepository(SessionSettings settings) : ISessionRe
             return Task.FromResult<IReadOnlyList<string>>([]);
         }
 
-        var ids = System.IO.Directory.GetFiles(DirectoryPath, PiConstants.Paths.JsonSearchPattern)
-            .Select(Path.GetFileNameWithoutExtension)
-            .Where(id => !string.IsNullOrWhiteSpace(id))
-            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
-            .Cast<string>()
-            .ToList();
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        return Task.FromResult<IReadOnlyList<string>>(ids);
-    }
-
-    private string PathFor(string id)
-    {
-        if (string.IsNullOrWhiteSpace(id))
+        // Novo layout: diretórios sessions/<id>/
+        foreach (var directory in System.IO.Directory.GetDirectories(DirectoryPath))
         {
-            throw new ArgumentException(PiConstants.Messages.EmptySessionId, nameof(id));
+            var name = Path.GetFileName(directory);
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                ids.Add(name);
+            }
         }
 
-        var safe = new string(id.Select(character =>
-                char.IsLetterOrDigit(character) ||
-                PiConstants.Paths.SessionIdSafeSpecialCharacters.Contains(character)
-            ? character
-            : PiConstants.Paths.SessionIdReplacementCharacter)
-            .ToArray());
-        return Path.Combine(DirectoryPath, safe + PiConstants.Paths.JsonExtension);
+        // Legado: arquivos sessions/<id>.json
+        foreach (var file in System.IO.Directory.GetFiles(DirectoryPath, PiConstants.Paths.JsonSearchPattern))
+        {
+            var name = Path.GetFileNameWithoutExtension(file);
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                ids.Add(name);
+            }
+        }
+
+        return Task.FromResult<IReadOnlyList<string>>(
+            [.. ids.OrderBy(id => id, StringComparer.OrdinalIgnoreCase)]);
+    }
+
+    public async Task<IReadOnlyList<SessionMetadata>> ListWithMetadataAsync(CancellationToken cancellationToken = default)
+    {
+        var result = new List<SessionMetadata>();
+
+        foreach (var id in await ListAsync(cancellationToken))
+        {
+            var metadataPath = SessionPaths.MetadataPath(settings.Directory, id);
+            if (File.Exists(metadataPath))
+            {
+                var metadata = await ReadMetadataAsync(metadataPath, cancellationToken);
+                result.Add(metadata);
+            }
+        }
+
+        return result;
+    }
+
+    private static async Task<SessionMetadata> ReadMetadataAsync(string path, CancellationToken cancellationToken)
+    {
+        await using var stream = File.OpenRead(path);
+        var metadata = await JsonSerializer.DeserializeAsync<SessionMetadata>(stream, Json, cancellationToken);
+        return metadata ?? throw new InvalidDataException(string.Format(PiConstants.Messages.InvalidMetadataTemplate, path));
+    }
+
+    private static async Task WriteMetadataAtomicAsync(
+        string path,
+        SessionMetadata metadata,
+        CancellationToken cancellationToken)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            System.IO.Directory.CreateDirectory(directory);
+        }
+
+        var temporary = path + PiConstants.Paths.TemporarySuffix +
+                        Guid.NewGuid().ToString(PiConstants.Formats.GuidN);
+
+        try
+        {
+            await using (var stream = File.Create(temporary))
+            {
+                await JsonSerializer.SerializeAsync(stream, metadata, Json, cancellationToken);
+                await stream.FlushAsync(cancellationToken);
+            }
+
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporary))
+            {
+                File.Delete(temporary);
+            }
+        }
     }
 }

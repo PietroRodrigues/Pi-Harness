@@ -292,6 +292,7 @@ public class LocalHostServerTests
     private sealed class InMemorySessionRepository : ISessionRepository
     {
         private readonly Dictionary<string, SessionSnapshot> _items = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, SessionMetadata> _metadata = new(StringComparer.Ordinal);
 
         public Task<SessionSnapshot?> GetAsync(string id, CancellationToken cancellationToken = default) =>
             Task.FromResult(_items.TryGetValue(id, out var snapshot) ? snapshot : null);
@@ -302,8 +303,36 @@ public class LocalHostServerTests
             return Task.CompletedTask;
         }
 
+        public Task AppendAsync(string id, SessionMessage message, SessionMetadata? metadata = null, CancellationToken cancellationToken = default)
+        {
+            if (!_items.TryGetValue(id, out var snapshot))
+            {
+                snapshot = SessionSnapshot.Create(id, "stub", "geral", "C:/temp", "main");
+                _items[id] = snapshot;
+            }
+
+            var messages = new List<SessionMessage>(snapshot.Messages) { message };
+            _items[id] = snapshot with { Messages = messages };
+
+            if (metadata is not null)
+            {
+                _metadata[id] = metadata;
+            }
+
+            return Task.CompletedTask;
+        }
+
         public Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<string>>(_items.Keys.ToList());
+
+        public Task<IReadOnlyList<SessionMetadata>> ListWithMetadataAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<SessionMetadata>>(_metadata.Values.ToList());
+
+        public Task UpdateMetadataAsync(SessionMetadata metadata, CancellationToken cancellationToken = default)
+        {
+            _metadata[metadata.Id] = metadata;
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class AllowAllPolicy : IPermissionPolicy

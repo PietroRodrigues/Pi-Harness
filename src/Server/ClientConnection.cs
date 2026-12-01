@@ -48,7 +48,7 @@ public sealed class ClientConnection : IDisposable
     /// <summary>Fecha o socket para destravar a leitura durante o encerramento.</summary>
     public void Close()
     {
-        if (_client is null)
+        if (_client is null || _client.Client is null)
         {
             return;
         }

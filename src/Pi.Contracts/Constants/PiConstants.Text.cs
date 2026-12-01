@@ -119,6 +119,7 @@ public static partial class PiConstants
         public const string ShutdownStepCloseConnections = "fechar conexões";
         public const string ShutdownStepStopHost = "parar host";
         public const string ShutdownStepProcessTree = "árvore de processos";
+        public const string InvalidMetadataTemplate = "Metadata inválido: {0}";
         public const string LogLineTemplate = "{0} [{1}] {2}: {3}";
 
         // Mensagens de log: os placeholders nomeados são preservados para o ILogger.
