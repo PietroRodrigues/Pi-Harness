@@ -27,7 +27,7 @@ public static partial class PiConstants
         public const int MaxOutputCharacters = Limits.MaxOutputCharacters;
         public const int ShellTimeoutSeconds = Timeouts.ShellSeconds;
         public const bool AllowShell = false;
-        public const string SessionDirectory = ".pi-ia/sessions";
+        public const string SessionDirectory = ".pi-harness/sessions";
         public const int DecisionTimeoutSeconds = Timeouts.DecisionSeconds;
         public const int ExecutionTimeoutSeconds = Timeouts.ExecutionSeconds;
     }

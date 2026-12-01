@@ -82,7 +82,7 @@ id_rsa*
 *.mp3
 
 # Preferências locais e snapshots de sessão (perfil do usuário)
-.pi-ia/
+.pi-harness/
 
 # Backlog local de engenharia (documento de trabalho, não versionado)
 BACKLOG.md

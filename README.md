@@ -1,4 +1,4 @@
-# Pi-IA
+# Pi-Harness
 
 Assistente de IA **local** para o terminal. Você digita uma mensagem e o Pi conversa com um modelo rodando no seu computador via Ollama — sem serviços em nuvem, chave de API ou telemetria.
 
@@ -7,7 +7,7 @@ O Pi também cuida do servidor: reutiliza qualquer Ollama local já aberto e só
 ## Estrutura
 
 ```text
-Pi-IA/
+Pi-Harness/
 ├── Pi.sln                       solução .NET
 ├── Directory.Build.props        TFM, nullable e artifacts centralizados
 ├── Directory.Packages.props     versões centralizadas de pacotes
@@ -90,7 +90,7 @@ dotnet run --project src/Pi.Host
 - `edit_file`: exige aprovação, troca atômica e backup em caso de falha.
 - `execute_shell`: desativada por padrão; habilite com `PI_ALLOW_SHELL=1`.
 - `WorkspaceSandboxPolicy`: bloqueia `..`, caminhos absolutos fora da raiz e comandos destrutivos.
-- Snapshots de sessão são gravados em `.pi-ia/sessions/` com arquivo temporário + `Move(overwrite)`.
+- Snapshots de sessão são gravados em `.pi-harness/sessions/` com arquivo temporário + `Move(overwrite)`.
 - Tool calling depende de modelo com suporte a functions: o padrão `qwen3.8-2b-local` responde em texto; para testar `read_file`, use `PI_MODEL=qwen3-6b-iq2-local`.
 
 ## Configuração
@@ -104,7 +104,7 @@ Variáveis de ambiente (ou `.env` na raiz) têm prioridade sobre `src/Pi.Host/ap
 | `PI_MODEL` | `qwen3.8-2b-local` | Modelo usado |
 | `PI_LOG_LEVEL` | `Information` | Nível de log do host |
 | `PI_CONTEXT_WINDOW_TOKENS` | `32768` | Janela de contexto estimada |
-| `PI_SESSION_DIR` | `.pi-ia/sessions` | Diretório dos snapshots |
+| `PI_SESSION_DIR` | `.pi-harness/sessions` | Diretório dos snapshots |
 | `PI_ALLOW_SHELL` | `0` | Habilita `execute_shell` |
 | `PI_DEBUG` | `0` | Logs de diagnóstico em `artifacts/debug/` |
 

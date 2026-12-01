@@ -59,7 +59,7 @@ Contrato exclusivo entre `src/Pi.Tui` e `src/Pi.Host --bridge stdio`.
   "id": "default",
   "model": "qwen3.8-2b-local",
   "agent": "geral",
-  "cwd": "C:/projetos/Pi-IA",
+  "cwd": "C:/projetos/Pi-Harness",
   "branch": "main",
   "messages": [
     { "role": "user", "text": "leia a.txt", "timestamp": "..." },
