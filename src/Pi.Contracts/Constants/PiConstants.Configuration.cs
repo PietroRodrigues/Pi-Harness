@@ -1,4 +1,4 @@
-// Parte da fonte única de literais compartilhados por Pi.Contracts, Pi.Core, Pi.Infrastructure e Pi.Host.
+// Parte da fonte única de literais compartilhados por Pi.Contracts, Pi.Core, Pi.Infrastructure e Pi.Harness.
 namespace Pi.Contracts.Constants;
 
 public static partial class PiConstants

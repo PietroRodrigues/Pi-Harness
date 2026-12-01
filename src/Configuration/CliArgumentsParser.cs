@@ -1,7 +1,7 @@
 // Interpreta apenas a flag de ponte; o restante segue para o host genérico.
 using Pi.Contracts.Constants;
 
-namespace Pi.Host.Configuration;
+namespace Pi.Harness.Configuration;
 
 public sealed record CliArguments(bool UseBridge, string[] HostArgs);
 

@@ -2,7 +2,7 @@
 using Microsoft.Extensions.Logging;
 using Pi.Contracts.Constants;
 
-namespace Pi.Host.Logging;
+namespace Pi.Harness.Logging;
 
 internal sealed class HostFileLogger(string path, string category, object gate) : ILogger
 {

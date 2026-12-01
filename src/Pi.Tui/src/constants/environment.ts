@@ -22,7 +22,7 @@ export const PATHS = {
   artifacts: "artifacts",
   parentDirectory: "..",
   debugLogDir: ["artifacts", "debug"],
-  hostDll: ["artifacts", "bin", "Pi.Host", "debug", "Pi.Host.dll"],
+  hostDll: ["artifacts", "bin", "Pi.Harness", "debug", "Pi.Harness.dll"],
   logFiles: {
     host: "pi-host.log",
     tui: "pi-tui.log",

@@ -14,7 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Pi.Host\Pi.Host.csproj" />
+    <ProjectReference Include="..\..\src\Pi.Harness.csproj" />
     <ProjectReference Include="..\..\src\Pi.Contracts\Pi.Contracts.csproj" />
   </ItemGroup>
 </Project>

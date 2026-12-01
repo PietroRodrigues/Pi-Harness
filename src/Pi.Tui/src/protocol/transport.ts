@@ -1,4 +1,4 @@
-// Transporte NDJSON da TUI: dono do terminal e do subprocesso Pi.Host.
+// Transporte NDJSON da TUI: dono do terminal e do subprocesso Pi.Harness.
 // O stdout do backend é exclusivo do protocolo; todo diagnóstico vai para arquivo.
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
 import { existsSync } from "node:fs"

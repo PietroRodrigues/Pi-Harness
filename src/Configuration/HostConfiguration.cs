@@ -3,10 +3,10 @@ using Microsoft.Extensions.Logging;
 using Pi.Contracts.Models;
 using Pi.Core.Engine;
 using Pi.Core.Policies;
-using Pi.Host.Logging;
+using Pi.Harness.Logging;
 using Pi.Infrastructure.Options;
 
-namespace Pi.Host.Configuration;
+namespace Pi.Harness.Configuration;
 
 public sealed record HostConfiguration(
     OllamaSettings Ollama,

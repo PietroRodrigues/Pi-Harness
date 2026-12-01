@@ -1,4 +1,4 @@
-// Eventos do Pi.Host para a TUI. stream_delta com Final encerra o turno;
+// Eventos do Pi.Harness para a TUI. stream_delta com Final encerra o turno;
 // tool_request espera um tool_decision antes de executar a ferramenta.
 using Pi.Contracts.Models;
 

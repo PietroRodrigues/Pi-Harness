@@ -1,6 +1,6 @@
 # Protocolo NDJSON v1
 
-Contrato exclusivo entre `src/Pi.Tui` e `src/Pi.Host --bridge stdio`.
+Contrato exclusivo entre `src/Pi.Tui` e `src/Pi.Harness.csproj --bridge stdio`.
 
 - **Transporte:** uma mensagem JSON por linha (`\n`), UTF-8.
 - **stdout do host:** somente NDJSON. Logs vão para `artifacts/debug/pi-host.log`.

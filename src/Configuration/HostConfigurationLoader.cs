@@ -5,10 +5,10 @@ using Pi.Contracts.Constants;
 using Pi.Contracts.Models;
 using Pi.Core.Engine;
 using Pi.Core.Policies;
-using Pi.Host.Process;
+using Pi.Harness.Process;
 using Pi.Infrastructure.Options;
 
-namespace Pi.Host.Configuration;
+namespace Pi.Harness.Configuration;
 
 public static class HostConfigurationLoader
 {

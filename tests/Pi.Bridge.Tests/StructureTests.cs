@@ -15,10 +15,12 @@ public class StructureTests
             "Pi.sln",
             "docs/protocol-v1.md",
             ".env.example",
+            "src/Pi.Harness.csproj",
+            "src/Program.cs",
+            "src/Bridge/CommandDispatcher.cs",
             "src/Pi.Contracts/Protocol/Envelope.cs",
             "src/Pi.Core/Engine/AgentOrchestrator.cs",
             "src/Pi.Infrastructure/Llm/OllamaProvider.cs",
-            "src/Pi.Host/Bridge/CommandDispatcher.cs",
             "src/Pi.Tui/src/index.ts",
             "src/Pi.Tui/src/protocol/schema.ts",
             "tests/Pi.Core.Tests/Pi.Core.Tests.csproj",
@@ -40,6 +42,7 @@ public class StructureTests
         {
             var code = File.ReadAllText(file);
             Assert.DoesNotContain("Pi.Infrastructure", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("Pi.Harness", code, StringComparison.Ordinal);
             Assert.DoesNotContain("Pi.Host", code, StringComparison.Ordinal);
         }
     }

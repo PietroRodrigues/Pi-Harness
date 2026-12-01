@@ -9,7 +9,7 @@ import {
 // Ponto único de import: os nomes originais também saem daqui, sem redefini-los.
 export { COMMAND_TYPES, ERROR_CODES, EVENT_TYPES, PROTOCOL_VERSION } from "../protocol/schema"
 
-// Origem: envelopes NDJSON trocados com Pi.Host
+// Origem: envelopes NDJSON trocados com Pi.Harness
 // Finalidade: chaves, códigos e razões usadas no transporte.
 export const PROTOCOL = {
   version: PROTOCOL_VERSION,

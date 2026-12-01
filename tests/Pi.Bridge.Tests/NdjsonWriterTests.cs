@@ -1,7 +1,7 @@
 // O stdout do host contém exatamente uma linha JSON por evento.
 using System.Text;
 using Pi.Contracts.Protocol;
-using Pi.Host.Bridge;
+using Pi.Harness.Bridge;
 using Xunit;
 
 namespace Pi.Bridge.Tests;

@@ -3,7 +3,7 @@ using System.Text.Json;
 using Pi.Contracts.Protocol;
 using Pi.Core.Abstractions;
 
-namespace Pi.Host.Bridge;
+namespace Pi.Harness.Bridge;
 
 public sealed class NdjsonWriter(TextWriter writer)
 {

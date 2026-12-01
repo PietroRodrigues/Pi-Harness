@@ -5,7 +5,7 @@
       "name": "Pi — Debug (tudo)",
       "type": "coreclr",
       "request": "launch",
-      "program": "${workspaceFolder}/artifacts/bin/Pi.Host/debug/Pi.Host.dll",
+      "program": "${workspaceFolder}/artifacts/bin/Pi.Harness/debug/Pi.Harness.dll",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "preLaunchTask": "debug-prep",
@@ -17,7 +17,7 @@
       }
     },
     {
-      "name": "Pi.Host — Anexar ao backend",
+      "name": "Pi.Harness — Anexar ao backend",
       "type": "coreclr",
       "request": "attach",
       "processId": "${command:pickProcess}"

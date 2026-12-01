@@ -8,7 +8,7 @@ using Pi.Contracts.Constants;
 using Pi.Contracts.Protocol;
 using Pi.Core.Engine;
 
-namespace Pi.Host.Bridge;
+namespace Pi.Harness.Bridge;
 
 public sealed class CommandDispatcher(
     NdjsonReader reader,

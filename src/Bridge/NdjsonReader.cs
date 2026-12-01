@@ -2,7 +2,7 @@
 using System.Text;
 using Pi.Contracts.Constants;
 
-namespace Pi.Host.Bridge;
+namespace Pi.Harness.Bridge;
 
 public sealed class NdjsonReader(
     TextReader reader,

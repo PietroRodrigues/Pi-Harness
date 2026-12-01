@@ -1,7 +1,7 @@
 // Carrega o .env mais próximo sem sobrescrever variáveis já definidas no processo.
 using Pi.Contracts.Constants;
 
-namespace Pi.Host.Configuration;
+namespace Pi.Harness.Configuration;
 
 public static class EnvFileLoader
 {

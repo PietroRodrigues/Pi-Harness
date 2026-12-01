@@ -1,4 +1,4 @@
-// Comandos da TUI para o Pi.Host. O correlationId do envelope identifica o turno.
+// Comandos da TUI para o Pi.Harness. O correlationId do envelope identifica o turno.
 namespace Pi.Contracts.Protocol;
 
 public static class CommandTypes

@@ -5,13 +5,13 @@ using Pi.Contracts.Protocol;
 using Pi.Core.Abstractions;
 using Pi.Core.Engine;
 using Pi.Core.Policies;
-using Pi.Host.Bridge;
-using Pi.Host.Configuration;
+using Pi.Harness.Bridge;
+using Pi.Harness.Configuration;
 using Pi.Infrastructure.Llm;
 using Pi.Infrastructure.Persistence;
 using Pi.Infrastructure.Tools;
 
-namespace Pi.Host.DependencyInjection;
+namespace Pi.Harness.DependencyInjection;
 
 public static class HostServiceCollectionExtensions
 {

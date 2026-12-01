@@ -35,11 +35,13 @@ const required = [
   "src/Pi.Infrastructure/Tools/SearchCodeTool.cs",
   "src/Pi.Infrastructure/Tools/ExecuteShellTool.cs",
   "src/Pi.Infrastructure/Persistence/JsonSessionRepository.cs",
-  "src/Pi.Host/Program.cs",
-  "src/Pi.Host/Bridge/NdjsonReader.cs",
-  "src/Pi.Host/Bridge/NdjsonWriter.cs",
-  "src/Pi.Host/Bridge/CommandDispatcher.cs",
-  "src/Pi.Host/Process/TuiProcessSupervisor.cs",
+  "src/Pi.Harness.csproj",
+  "src/Program.cs",
+  "src/appsettings.json",
+  "src/Bridge/NdjsonReader.cs",
+  "src/Bridge/NdjsonWriter.cs",
+  "src/Bridge/CommandDispatcher.cs",
+  "src/Process/TuiProcessSupervisor.cs",
   "src/Pi.Tui/package.json",
   "src/Pi.Tui/tsconfig.json",
   "src/Pi.Tui/src/index.ts",
@@ -101,11 +103,11 @@ for (const path of sources) {
   const code = readFileSync(path, "utf8")
   const relative = path.slice(root.length + 1).replace(/\\/g, "/")
 
-  if (/Pi\.App|BodyTools|interfaceTui|Pi\.App\.slnx/.test(code)) {
+  if (/Pi\.App|BodyTools|interfaceTui|Pi\.App\.slnx|Pi\.Host/.test(code)) {
     problems.push(`Referência legada em ${relative}`)
   }
 
-  if (relative.includes("/Pi.Core/") && /Pi\.(Infrastructure|Host)|@opentui/.test(code)) {
+  if (relative.includes("/Pi.Core/") && /Pi\.(Infrastructure|Harness)|@opentui/.test(code)) {
     problems.push(`Pi.Core não pode depender de camadas externas: ${relative}`)
   }
 

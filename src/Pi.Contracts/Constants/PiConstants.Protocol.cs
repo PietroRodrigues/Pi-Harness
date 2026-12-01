@@ -1,4 +1,4 @@
-// Parte da fonte única de literais compartilhados por Pi.Contracts, Pi.Core, Pi.Infrastructure e Pi.Host.
+// Parte da fonte única de literais compartilhados por Pi.Contracts, Pi.Core, Pi.Infrastructure e Pi.Harness.
 namespace Pi.Contracts.Constants;
 
 public static partial class PiConstants
@@ -144,7 +144,7 @@ public static partial class PiConstants
         public const string BridgeFlagPrefix = "--bridge=";
         public const string BridgeTransportStdio = "stdio";
         public const string InspectorFlagPrefix = "--inspect=";
-        public const string HostLogPrefix = "[Pi.Host] ";
+        public const string HostLogPrefix = "[Pi.Harness] ";
         public const string UnknownBranch = "—";
         public const string AttemptsSeparator = "; ";
         public const char LineFeed = '\n';

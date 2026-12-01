@@ -2,7 +2,7 @@
 using System.Diagnostics;
 using Pi.Contracts.Constants;
 
-namespace Pi.Host.Process;
+namespace Pi.Harness.Process;
 
 public static class GitBranchReader
 {

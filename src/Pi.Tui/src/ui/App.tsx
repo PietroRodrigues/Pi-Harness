@@ -1,5 +1,5 @@
 // View raiz + controlador da TUI. Mantém a topologia que já funciona: a TUI é
-// dona do terminal e inicia o Pi.Host em modo --bridge stdio.
+// dona do terminal e inicia o Pi.Harness em modo --bridge stdio.
 import type { InputRenderable } from "@opentui/core"
 import { useKeyboard, useRenderer } from "@opentui/solid"
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"

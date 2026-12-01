@@ -1,6 +1,6 @@
 // Leitura linha a linha com limite de tamanho.
 using System.Text;
-using Pi.Host.Bridge;
+using Pi.Harness.Bridge;
 using Xunit;
 
 namespace Pi.Bridge.Tests;

@@ -1,6 +1,6 @@
 // O encerramento do Ollama é opt-in e controlado por variável de ambiente.
 using Microsoft.Extensions.Configuration;
-using Pi.Host.Configuration;
+using Pi.Harness.Configuration;
 using Xunit;
 
 namespace Pi.Bridge.Tests;

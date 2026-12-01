@@ -1,13 +1,13 @@
-// Composition Root do Pi.Host. Dois modos: sem flags supervisiona a TUI;
+// Composition Root do Pi.Harness. Dois modos: sem flags supervisiona a TUI;
 // com --bridge stdio vira o backend NDJSON usado pela própria TUI.
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Pi.Core.Abstractions;
 using Pi.Core.Engine;
-using Pi.Host.Bridge;
-using Pi.Host.Configuration;
-using Pi.Host.DependencyInjection;
-using Pi.Host.Process;
+using Pi.Harness.Bridge;
+using Pi.Harness.Configuration;
+using Pi.Harness.DependencyInjection;
+using Pi.Harness.Process;
 using Pi.Infrastructure.Llm;
 
 EnvFileLoader.Load();
