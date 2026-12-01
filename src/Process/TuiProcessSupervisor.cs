@@ -147,6 +147,9 @@ public sealed class TuiProcessSupervisor
         }
         finally
         {
+            // Garante encerramento da árvore (Bun + backend .NET filho) também
+            // quando a TUI encerra por conta própria (exit 0 sem Ctrl+C).
+            KillTree(tui);
             Console.CancelKeyPress -= onCancel;
         }
 

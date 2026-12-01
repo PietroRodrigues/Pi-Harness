@@ -72,7 +72,7 @@ public class OllamaBootstrapperTests
     }
 
     [Fact]
-    public async Task StopOnExit_Padrao_NaoEncerraNemOMesmoProcessoIniciado()
+    public async Task StopOnExit_SempreEncerraOProcessoIniciadoPeloPi()
     {
         var owned = StartLongRunningProcess();
         try
@@ -86,7 +86,7 @@ public class OllamaBootstrapperTests
             await sut.StartAsync(CancellationToken.None);
             sut.StopOnExit();
 
-            Assert.False(owned.HasExited);
+            Assert.True(owned.WaitForExit(5000));
         }
         finally
         {

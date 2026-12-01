@@ -105,11 +105,11 @@ public sealed class OllamaBootstrapper(
         }
     }
 
-    // Opt-in: encerra apenas o processo que o Pi iniciou. Um Ollama já aberto
+    // Encerra apenas o processo que o Pi iniciou. Um Ollama já aberto
     // pelo usuário nunca é encerrado — ele é reutilizado na próxima execução.
     public void StopOnExit()
     {
-        if (!settings.StopOnExit || !IsLocal(settings.BaseUrl) ||
+        if (!IsLocal(settings.BaseUrl) ||
             Interlocked.Exchange(ref _stopped, 1) != 0)
         {
             return;
