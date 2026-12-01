@@ -1,4 +1,5 @@
 // O encerramento do Ollama é opt-in e controlado por variável de ambiente.
+using System.IO;
 using Microsoft.Extensions.Configuration;
 using Pi.Harness.Configuration;
 using Xunit;
@@ -7,6 +8,45 @@ namespace Pi.Bridge.Tests;
 
 public class HostConfigurationLoaderTests
 {
+    [Fact]
+    public void LogPath_VariavelAbsoluta_RespeitadaECriada()
+    {
+        var alvo = Path.Combine(Path.GetTempPath(), "pi-harness-test-log", "pi-host.log");
+        if (Directory.Exists(Path.GetDirectoryName(alvo))) Directory.Delete(Path.GetDirectoryName(alvo)!, true);
+
+        WithEnv("PI_HOST_LOG", alvo, () =>
+        {
+            var resultado = HostConfigurationLoader.Load(Configuration()).LogPath;
+
+            Assert.Equal(Path.GetFullPath(alvo), Path.GetFullPath(resultado));
+            Assert.True(Directory.Exists(Path.GetDirectoryName(alvo)!));
+        });
+    }
+
+    [Fact]
+    public void LogPath_VariavelRelativa_ResolvidaContraWorkingDirectory()
+    {
+        WithEnv("PI_HOST_LOG", "logs-teste\\pi-host.log", () =>
+        {
+            var resultado = HostConfigurationLoader.Load(Configuration()).LogPath;
+
+            Assert.EndsWith("logs-teste\\pi-host.log", Path.GetFullPath(resultado));
+            Assert.True(Directory.Exists(Path.Combine(Directory.GetCurrentDirectory(), "logs-teste")));
+        });
+    }
+
+    [Fact]
+    public void LogPath_SemVariavelDev_RetornaCaminhoNaRaizDoRepo()
+    {
+        WithEnv("PI_HOST_LOG", null, () =>
+        {
+            var resultado = HostConfigurationLoader.Load(Configuration()).LogPath;
+
+            Assert.EndsWith(Path.Combine("artifacts", "debug", "pi-host.log"), Path.GetFullPath(resultado));
+            Assert.True(Directory.Exists(Path.GetDirectoryName(resultado)!));
+        });
+    }
+
     [Fact]
     public void StopOnExit_SemVariavel_UsaPadraoDesligado()
     {

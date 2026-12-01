@@ -3,10 +3,7 @@
 # ============================================================
 [Bb]in/
 [Oo]bj/
-artifacts/*
-!artifacts/debug/
-artifacts/debug/*
-!artifacts/debug/.gitkeep
+artifacts/
 *.binlog
 
 # Resultados de teste e cobertura

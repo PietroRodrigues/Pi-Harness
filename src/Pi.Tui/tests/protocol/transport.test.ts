@@ -3,7 +3,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process"
 import { join } from "node:path"
 import { PROTOCOL } from "../../src/constants"
 import { createEnvelope, type ProtocolMessage } from "../../src/protocol/schema"
-import { BridgeTransport } from "../../src/protocol/transport"
+import { backendCommand, BridgeTransport } from "../../src/protocol/transport"
 import type { FileLogger } from "../../src/telemetry/fileLogger"
 
 class FakeStream {
@@ -65,6 +65,22 @@ function makeTransport(child: FakeChild, events: ProtocolMessage[]) {
     () => child as unknown as ChildProcessWithoutNullStreams
   )
 }
+
+describe("comando do backend", () => {
+  it("usa dotnet para a DLL do desenvolvimento", () => {
+    expect(backendCommand("/repo/artifacts/bin/Pi.Harness/debug/Pi.Harness.dll")).toEqual({
+      command: "dotnet",
+      args: ["/repo/artifacts/bin/Pi.Harness/debug/Pi.Harness.dll", "--bridge", "stdio"]
+    })
+  })
+
+  it("executa direto o EXE self-contained da instalação", () => {
+    expect(backendCommand("/app/backend/Pi.Harness.exe")).toEqual({
+      command: "/app/backend/Pi.Harness.exe",
+      args: ["--bridge", "stdio"]
+    })
+  })
+})
 
 describe("transporte NDJSON", () => {
   it("remonta eventos separados em vários chunks", () => {

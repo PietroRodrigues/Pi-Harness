@@ -101,7 +101,7 @@ public static class HostConfigurationLoader
     {
         var configured = Environment.GetEnvironmentVariable(PiConstants.Env.PiHostLog) ??
                          Path.Combine(
-                             RepoRoot.Find(),
+                             InstallationRoot(),
                              PiConstants.Paths.ArtifactsFolderName,
                              PiConstants.Paths.DebugFolderName,
                              PiConstants.Paths.HostLogFileName);
@@ -109,5 +109,33 @@ public static class HostConfigurationLoader
         var full = Path.GetFullPath(configured);
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         return full;
+    }
+
+    // Instalação (executável .exe fora do repositório) ou raiz do repo em desenvolvimento.
+    // Dev: AppContext.BaseDirectory aponta para artifacts/bin/Pi.Harness/debug, então
+    // subir dois níveis chega na raiz do repositório onde ficam global.json e src/Pi.Tui.
+    private static string InstallationRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+
+        while (directory is not null)
+        {
+            if (
+                File.Exists(Path.Combine(directory.FullName, PiConstants.Paths.GlobalJsonFileName)) &&
+                Directory.Exists(Path.Combine(
+                    directory.FullName,
+                    PiConstants.Paths.SourceFolderName,
+                    PiConstants.Paths.TuiFolderName)))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
+        }
+
+        // Sem repositório: instalação empacotada. AppContext.BaseDirectory é
+        // <raiz>\backend, então o pai é a raiz da instalação.
+        return new DirectoryInfo(AppContext.BaseDirectory).Parent?.FullName
+            ?? AppContext.BaseDirectory;
     }
 }

@@ -26,23 +26,34 @@ export interface BridgeHandlers {
 }
 
 export type BackendProcessFactory = (
-  dll: string,
+  backendPath: string,
   env: NodeJS.ProcessEnv
 ) => ChildProcessWithoutNullStreams
 
+// DLL do desenvolvimento roda via dotnet; EXE self-contained roda direto.
+export function backendCommand(path: string): { command: string; args: string[] } {
+  const bridgeArgs = [COMMANDS.process.bridge, COMMANDS.process.stdio]
+
+  if (path.toLowerCase().endsWith(".exe")) {
+    return { command: path, args: bridgeArgs }
+  }
+
+  return { command: COMMANDS.process.dotnet, args: [path, ...bridgeArgs] }
+}
+
 function resolveBackendDll(): string {
   const configured = process.env[ENV.backendDll]
-  const dll = configured
+  const backendPath = configured
     ? configured
     : join(findRepoRoot(), ...PATHS.hostDll)
 
-  if (!existsSync(dll)) {
+  if (!existsSync(backendPath)) {
     throw new Error(
-      `${TEXT.errors.backendNotFound}${dll}${PROTOCOL.io.newline}${TEXT.errors.buildHint}`
+      `${TEXT.errors.backendNotFound}${backendPath}${PROTOCOL.io.newline}${TEXT.errors.buildHint}`
     )
   }
 
-  return dll
+  return backendPath
 }
 
 export class BridgeTransport {
@@ -57,12 +68,14 @@ export class BridgeTransport {
   constructor(
     private readonly handlers: BridgeHandlers,
     private readonly logger: FileLogger = getFileLogger(),
-    private readonly factory: BackendProcessFactory = (dll, env) =>
-      spawn(COMMANDS.process.dotnet, [dll, COMMANDS.process.bridge, COMMANDS.process.stdio], {
+    private readonly factory: BackendProcessFactory = (backendPath, env) => {
+      const backend = backendCommand(backendPath)
+      return spawn(backend.command, backend.args, {
         stdio: [...PROTOCOL.io.stdio],
         windowsHide: PROTOCOL.io.windowsHide,
         env
       })
+    }
   ) {
     BridgeTransport.installExitHooks()
   }
@@ -70,17 +83,21 @@ export class BridgeTransport {
   start(): void {
     if (this.child) return
 
-    const dll = resolveBackendDll()
+    const backendPath = resolveBackendDll()
     const env = { ...process.env }
 
     if (this.logger.enabled && !env[ENV.dotnetEnvironment]) {
       env[ENV.dotnetEnvironment] = ENV.dotnetDevelopment
     }
 
-    const child = this.factory(dll, env)
+    const child = this.factory(backendPath, env)
     this.child = child
     BridgeTransport.instances.add(this)
-    this.logger.log(TEXT.logs.backendStarted, { dll, pid: child.pid, debug: this.logger.enabled })
+    this.logger.log(TEXT.logs.backendStarted, {
+      dll: backendPath,
+      pid: child.pid,
+      debug: this.logger.enabled
+    })
 
     child.stdout.setEncoding(PROTOCOL.io.encoding)
     child.stderr.setEncoding(PROTOCOL.io.encoding)
