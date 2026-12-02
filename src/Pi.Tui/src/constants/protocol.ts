@@ -48,6 +48,11 @@ export const PROTOCOL = {
     close: "close",
     connect: "connect",
     windowsHide: true,
-    clipboardCommandExitCode: 0
+    clipboardCommandExitCode: 0,
+    ansi: {
+      mouseOff: "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l",
+      cursorShow: "\x1b[?25h",
+      reset: "\x1b[0m"
+    }
   }
 } as const

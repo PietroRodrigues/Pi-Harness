@@ -28,6 +28,7 @@ export const STATUSES = {
   approvalRegistered: "aprovação registrada",
   backendStopped: "backend encerrado",
   backendStoppedWithSignal: "backend encerrou (",
+  backendDisconnected: "backend desconectado",
   signalFallback: "sinal",
   thinkingMatch: "pensand",
   cancelledMarker: "[cancelado]"

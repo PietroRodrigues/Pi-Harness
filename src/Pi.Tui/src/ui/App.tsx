@@ -211,9 +211,11 @@ export class TuiController {
       return
     }
 
+    // Backend morreu inesperadamente (socket fechado ou processo stdio encerrou).
+    // A TUI deve encerrar com cleanup completo, não ficar em estado quebrado.
     this.store.dispatch({
       kind: COMMANDS.actionKinds.status,
-      status: `${STATUSES.backendStoppedWithSignal}${code ?? STATUSES.signalFallback}${TEXT.notices.backendStoppedWithSignalClose}`
+      status: STATUSES.backendDisconnected
     })
     if (stderrTail.trim().length > 0) {
       this.store.dispatch({
@@ -222,6 +224,9 @@ export class TuiController {
         role: ROLES.system
       })
     }
+
+    // Encerra com código de erro para sinalizar ao supervisor que houve falha.
+    void this.shutdown(LIMITS.one)
   }
 
   private readonly onExitSignal = (signal?: NodeJS.Signals): void => {
@@ -233,7 +238,7 @@ export class TuiController {
     void this.shutdown()
   }
 
-  private async shutdown(): Promise<void> {
+  private async shutdown(exitCode: number = LIMITS.zero): Promise<void> {
     if (this.closing) return
     this.closing = true
     this.logger.log(TEXT.logs.tuiStopping)
@@ -252,7 +257,7 @@ export class TuiController {
         message: error instanceof Error ? error.message : String(error)
       })
     } finally {
-      this.exit(LIMITS.zero)
+      this.exit(exitCode)
     }
   }
 }
@@ -320,11 +325,29 @@ export function App() {
       if (!menuState().apiKey) inputRef?.focus()
     },
     close: async () => {
-      renderer.destroy()
-      await Promise.race([
-        renderer.closed.catch(() => undefined),
-        new Promise<void>(resolve => setTimeout(resolve, TIME.rendererCloseTimeoutMs))
-      ])
+      // Destrói o renderer e aguarda o flush de restauração do terminal.
+      try {
+        renderer.destroy()
+        await Promise.race([
+          renderer.closed.catch(() => undefined),
+          new Promise<void>(resolve => setTimeout(resolve, TIME.rendererCloseTimeoutMs))
+        ])
+      } catch {
+        // Se o renderer falhar, força o reset ANSI abaixo.
+      } finally {
+        // Fallback: desliga mouse tracking, mostra cursor e reseta atributos.
+        // Garante que o terminal não fique em estado quebrado.
+        try {
+          process.stdout.write(PROTOCOL.io.ansi.mouseOff)
+          process.stdout.write(PROTOCOL.io.ansi.cursorShow)
+          process.stdout.write(PROTOCOL.io.ansi.reset)
+          if (process.stdin.isTTY && typeof process.stdin.setRawMode === "function") {
+            process.stdin.setRawMode(false)
+          }
+        } catch {
+          // O stdout pode já estar fechado; nada mais a fazer.
+        }
+      }
     }
   }
 

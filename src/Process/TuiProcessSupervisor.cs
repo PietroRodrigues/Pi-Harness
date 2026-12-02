@@ -175,7 +175,25 @@ public sealed class TuiProcessSupervisor
 
             try
             {
-                await tui.WaitForExitAsync(stop.Token);
+                // Aguarda a TUI OU o backend morrer. Se o backend morrer primeiro
+                // (ex.: Shift+F5 no VS Code), encerra a TUI com KillTree.
+                var tuiExit = tui.WaitForExitAsync(stop.Token);
+                var backendExit = service.WaitForExitAsync(stop.Token);
+
+                var completed = await Task.WhenAny(tuiExit, backendExit);
+
+                if (completed == backendExit && !tui.HasExited)
+                {
+                    // Backend morreu antes da TUI: encerra a TUI para não deixar
+                    // o terminal em estado quebrado (mouse tracking / raw mode).
+                    await Console.Error.WriteLineAsync(string.Format(
+                        PiConstants.Messages.TuiBackendDiedTemplate,
+                        PiConstants.Protocol.HostLogPrefix));
+                    KillTree(tui);
+                    await tui.WaitForExitAsync();
+                }
+
+                await tuiExit;
             }
             catch (OperationCanceledException)
             {

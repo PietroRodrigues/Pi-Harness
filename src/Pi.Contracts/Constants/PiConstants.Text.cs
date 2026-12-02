@@ -97,6 +97,7 @@ public static partial class PiConstants
         public const string TuiInstallFailedTemplate = "{0}{1} {2} falhou (código {3}).";
         public const string TuiStartedTemplate = "{0}TUI iniciada (pid {1}); Ctrl+C encerra os processos.";
         public const string TuiStoppingTemplate = "{0}encerrando a árvore de processos...";
+        public const string TuiBackendDiedTemplate = "{0}backend encerrou antes da TUI; encerrando a árvore...";
         public const string InvalidJsonTemplate = "JSON inválido: {0}";
         public const string UnknownCommandTemplate = "Comando desconhecido: {0}";
         public const string InvalidPayloadTemplate = "Payload inválido: {0}";
