@@ -3,8 +3,12 @@ name: CI
 on:
   push:
     branches: [main, master]
+    tags: ["v*"]
   pull_request:
-  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-and-test:
@@ -136,10 +140,77 @@ jobs:
 
       - name: Smoke test package build
         run: |
-          pwsh scripts/package-release.ps1 -Version 0.1.0-ci -SkipInstaller
+          pwsh scripts/package-release.ps1 -Version 0.1.0-ci -SkipInstaller -Zip
           if (-not (Test-Path 'artifacts/release/payload/Pi-Harness.cmd')) {
             Write-Error "Package launcher not found"
             exit 1
           }
+          if (-not (Test-Path 'artifacts/release/Pi-Harness-0.1.0-ci-win-x64.zip')) {
+            Write-Error "Portable package not found"
+            exit 1
+          }
           Write-Host "Package built successfully"
         working-directory: ${{ github.workspace }}
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-and-test
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Resolve version from tag
+        id: version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $version = $tag -replace '^v', ''
+          if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+            throw "Tag inválida para release: $tag"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Package portable release
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          pwsh scripts/package-release.ps1 -Version $env:VERSION -SkipInstaller -Zip
+          $zip = "artifacts/release/Pi-Harness-$env:VERSION-win-x64.zip"
+          if (-not (Test-Path -LiteralPath $zip)) {
+            throw "Pacote portátil não encontrado em $zip."
+          }
+
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pi-Harness-${{ steps.version.outputs.version }}-win-x64
+          path: artifacts/release/Pi-Harness-${{ steps.version.outputs.version }}-win-x64.zip
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          name: Pi-Harness ${{ steps.version.outputs.version }}
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: artifacts/release/Pi-Harness-${{ steps.version.outputs.version }}-win-x64.zip

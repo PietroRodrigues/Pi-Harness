@@ -1,6 +1,6 @@
 # Avisos de terceiros
 
-O instalador do Pi-Harness redistribui os seguintes componentes de terceiros.
+O pacote do Pi-Harness redistribui os seguintes componentes de terceiros.
 
 ## Runtime do Bun
 

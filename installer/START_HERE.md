@@ -1,12 +1,20 @@
 # Pi-Harness — primeiros passos
 
-Esta instalação já contém o backend .NET e o runtime do Bun. **Você não precisa instalar .NET nem Bun.**
+Este pacote já contém o backend .NET e o runtime do Bun. **Você não precisa instalar .NET nem Bun.**
 
 Você ainda precisa ter o **Ollama** instalado no computador, porque é ele que executa o modelo de IA. O Pi-Harness não instala o Ollama.
 
+Este guia vale tanto para o **zip portátil** quanto para o **instalador**.
+
 ## Como abrir
 
-Use o atalho **Pi-Harness** no Menu Iniciar (ou o atalho na área de trabalho, se você habilitou essa opção). Também é possível executar:
+**Zip portátil:** extraia o arquivo para uma pasta (por exemplo, `C:\Pi-Harness`) e execute:
+
+```text
+Pi-Harness.cmd
+```
+
+**Instalador:** use o atalho **Pi-Harness** no Menu Iniciar (ou o atalho na área de trabalho, se você habilitou essa opção). Também é possível executar:
 
 ```text
 %LOCALAPPDATA%\Pi-Harness\Pi-Harness.cmd
@@ -39,13 +47,13 @@ PI_MODEL=qwen3-6b-iq2-local
 | `Ctrl+C` | Copia seleção ou cancela o turno; não encerra o programa. |
 | `Y` / `N` / `Esc` | Aprova ou nega uma ferramenta sensível. |
 
-Conversas ficam em `.pi-harness/sessions/` dentro da pasta da instalação. Logs de diagnóstico ficam em `artifacts/debug/`.
+Conversas ficam em `.pi-harness/sessions/` dentro da pasta do pacote. Logs de diagnóstico ficam em `artifacts/debug/`.
 
 ## Se algo aparecer estranho ao abrir
 
-Se você ver uma tela com texto de erro (stack trace) em vez do título **Pi — Assistente local**, o instalador pode estar desatualizado. Baixe o instalador mais recente da página de releases e execute-o novamente: ele substitui a versão anterior automaticamente.
+Se você ver uma tela com texto de erro (stack trace) em vez do título **Pi — Assistente local**, o pacote pode estar desatualizado. Baixe a versão mais recente da página de releases e substitua a pasta (zip portátil) ou execute o instalador novamente.
 
-## Local da instalação
+## Pasta da instalação ou extração
 
 ```text
 %LOCALAPPDATA%\Pi-Harness\
@@ -68,4 +76,4 @@ Se você ver uma tela com texto de erro (stack trace) em vez do título **Pi —
 | `Pi-Harness-Service.cmd` | Sobe apenas o serviço NDJSON em loopback (`--serve`). Útil para depuração ou anexar depois. |
 | `Pi-Harness-Attach.cmd` | Inicia só a TUI conectando a um serviço já rodando (lê `PI_HOST_ENDPOINT`). |
 
-Para desinstalar, use **Adicionar ou remover programas** no Windows. Os logs gerados em `artifacts/` são removidos junto.
+Para desinstalar o instalador, use **Adicionar ou remover programas** no Windows. No zip portátil, basta apagar a pasta extraída. Os logs gerados em `artifacts/` são removidos junto.

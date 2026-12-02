@@ -197,6 +197,34 @@ Regras transversais:
 - comandos têm timeout próprio e a árvore de processos filha é encerrada quando necessário;
 - transcripts e metadados são gravados com arquivo temporário e substituição atômica.
 
+## Publicando uma versão
+
+A tag `vX.Y.Z` é a fonte oficial da versão. O workflow `CI` roda em push, pull request e execução manual; quando a ref é uma tag `v*`, o job `release` publica automaticamente o pacote portátil no GitHub Release.
+
+```powershell
+# Cria a tag v0.3.1, gera o zip local e envia branch + tag
+pwsh scripts/release.ps1 -Version 0.3.1
+
+# Ou calcula a próxima versão a partir da última tag
+pwsh scripts/release.ps1 -Bump patch   # 0.3.0 -> 0.3.1
+pwsh scripts/release.ps1 -Bump minor   # 0.3.1 -> 0.4.0
+pwsh scripts/release.ps1 -Bump major   # 0.4.0 -> 1.0.0
+```
+
+Se você não tem o PowerShell 7 (`pwsh`), use `powershell -NoProfile -ExecutionPolicy Bypass -File` no lugar de `pwsh`.
+
+O script exige working tree limpa e branch `main`/`master` sincronizada com o `origin`, roda os testes, gera o pacote portátil (sem instalador) e só então cria e envia a tag. O mesmo zip é anexado ao GitHub Release:
+
+```text
+artifacts/release/Pi-Harness-0.3.1-win-x64.zip
+```
+
+Use `-SkipTests` ou `-SkipBuild` para pular etapas específicas. Para gerar apenas o pacote local:
+
+```powershell
+pwsh scripts/package-release.ps1 -Version 0.3.1 -SkipInstaller -Zip
+```
+
 ## Verificação
 
 ```powershell
@@ -211,6 +239,6 @@ bun run typecheck
 bun test
 bun run build
 
-# Empacotamento (gera payload + instalador opcional)
-pwsh scripts/package-release.ps1 -Version 0.1.0 -SkipInstaller
+# Empacotamento portátil (sem instalador)
+pwsh scripts/package-release.ps1 -Version 0.1.0 -SkipInstaller -Zip
 ```

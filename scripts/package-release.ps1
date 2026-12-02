@@ -6,7 +6,9 @@ param(
 
     [string]$OutputDir,
 
-    [switch]$SkipInstaller
+    [switch]$SkipInstaller,
+
+    [switch]$Zip
 )
 
 $ErrorActionPreference = "Stop"
@@ -160,6 +162,25 @@ if (-not $SkipInstaller) {
     }
 
     Write-Host "Instalador: $($installer.FullName)"
+}
+
+if ($Zip) {
+    $zipName = "Pi-Harness-$Version-win-x64.zip"
+    $zipPath = Join-Path $fullOutput $zipName
+
+    if (Test-Path -LiteralPath $zipPath) {
+        Remove-Item -LiteralPath $zipPath -Force
+    }
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory(
+        $payload,
+        $zipPath,
+        [IO.Compression.CompressionLevel]::Optimal,
+        $false)
+
+    $zipFile = Get-Item -LiteralPath $zipPath
+    Write-Host "Pacote portátil: $($zipFile.FullName) ($($zipFile.Length) bytes)"
 }
 
 Write-Host "Pacote pronto em: $payload"
