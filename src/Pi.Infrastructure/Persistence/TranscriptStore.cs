@@ -59,9 +59,9 @@ public static class TranscriptStore
 
         using var reader = new StreamReader(stream, System.Text.Encoding.UTF8);
 
-        while (!reader.EndOfStream && !cancellationToken.IsCancellationRequested)
+        string? line;
+        while ((line = await reader.ReadLineAsync(cancellationToken)) is not null)
         {
-            var line = await reader.ReadLineAsync(cancellationToken);
             if (string.IsNullOrWhiteSpace(line))
             {
                 continue;
