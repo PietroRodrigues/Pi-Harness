@@ -54,19 +54,84 @@ jobs:
         working-directory: src/Pi.Tui
 
       - name: Smoke test service mode
+        shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $env:PI_SKIP_TUI = '1'
           $env:PI_HOST_PORT = '0'
-          $process = Start-Process -FilePath 'dotnet' -ArgumentList 'run --project src/Pi.Harness.csproj -- --serve' -WorkingDirectory $PWD -PassThru -NoNewWindow
-          Start-Sleep -Seconds 5
-          $endpoint = Get-Content '.pi-harness/runtime/host.json' -Raw | ConvertFrom-Json
-          if (-not $endpoint.port -or $endpoint.port -lt 1) {
-            Write-Error "Service did not start on a valid port"
-            exit 1
+          # O smoke test valida apenas o serviço local; não precisa subir o Ollama.
+          $env:OLLAMA_AUTO_START = '0'
+
+          $endpointPath = Join-Path $PWD '.pi-harness/runtime/host.json'
+          $backend = Join-Path $PWD 'artifacts/bin/Pi.Harness/release/Pi.Harness.exe'
+          if (-not (Test-Path -LiteralPath $backend)) {
+            throw "Backend não encontrado em $backend. O build Release não gerou o executável esperado."
           }
-          Write-Host "Service started on port $($endpoint.port)"
-          Stop-Process -Id $process.Id -Force
-          Remove-Item '.pi-harness/runtime/host.json' -Force -ErrorAction SilentlyContinue
+
+          $tempDir = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+          $stdout = Join-Path $tempDir 'pi-smoke-out.log'
+          $stderr = Join-Path $tempDir 'pi-smoke-err.log'
+
+          Remove-Item -LiteralPath $endpointPath -Force -ErrorAction SilentlyContinue
+          Remove-Item -LiteralPath $stdout, $stderr -Force -ErrorAction SilentlyContinue
+
+          $process = Start-Process -FilePath $backend `
+            -ArgumentList '--serve' `
+            -WorkingDirectory $PWD `
+            -PassThru `
+            -NoNewWindow `
+            -RedirectStandardOutput $stdout `
+            -RedirectStandardError $stderr
+
+          try {
+            # O serviço publica host.json antes de inicializar o agente/modelo.
+            # Polling evita flakiness do runner em vez de confiar em sleep fixo.
+            $deadline = (Get-Date).AddSeconds(30)
+            while (
+              -not (Test-Path -LiteralPath $endpointPath) -and
+              -not $process.HasExited -and
+              (Get-Date) -lt $deadline
+            ) {
+              Start-Sleep -Milliseconds 250
+            }
+
+            if ($process.HasExited) {
+              $process.WaitForExit()
+              throw "O serviço encerrou antes de publicar o endpoint (exit code $($process.ExitCode))."
+            }
+
+            if (-not (Test-Path -LiteralPath $endpointPath)) {
+              throw "Timeout aguardando o endpoint em $endpointPath."
+            }
+
+            $endpoint = Get-Content -LiteralPath $endpointPath -Raw | ConvertFrom-Json
+            if (-not $endpoint.port -or $endpoint.port -lt 1) {
+              throw "O serviço publicou uma porta inválida: $($endpoint.port)."
+            }
+            if ($endpoint.pid -ne $process.Id) {
+              throw "O endpoint pertence ao PID $($endpoint.pid), não ao processo iniciado ($($process.Id))."
+            }
+
+            Write-Host "Service started on port $($endpoint.port)"
+          }
+          catch {
+            if (Test-Path -LiteralPath $stdout) {
+              Write-Host '--- serviço stdout ---'
+              Get-Content -LiteralPath $stdout
+            }
+            if (Test-Path -LiteralPath $stderr) {
+              Write-Host '--- serviço stderr ---'
+              Get-Content -LiteralPath $stderr
+            }
+            throw
+          }
+          finally {
+            if (-not $process.HasExited) {
+              Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+              $process.WaitForExit()
+            }
+            Remove-Item -LiteralPath $endpointPath -Force -ErrorAction SilentlyContinue
+          }
         working-directory: ${{ github.workspace }}
 
       - name: Smoke test package build
