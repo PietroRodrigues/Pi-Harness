@@ -1,8 +1,24 @@
-// View raiz + controlador da TUI. Mantém a topologia que já funciona: a TUI é
-// dona do terminal e inicia o Pi.Harness em modo --bridge stdio.
+// View raiz + controlador da TUI. A TUI é dona do terminal e usa o host local
+// quando disponível, com fallback para o backend em stdio.
 import type { InputRenderable } from "@opentui/core"
 import { useKeyboard, useRenderer } from "@opentui/solid"
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"
+import {
+  activateSessionTab,
+  addSessionTab,
+  closeSessionTab,
+  cycleSessionTab,
+  createDraftSessionTab,
+  discardDraftSessionTab,
+  emptySessionTabs,
+  materializeDraftSessionTab,
+  moveSessionSuggestion,
+  normalizeSessionId,
+  openSessionTab,
+  sessionSuggestions,
+  sessionTabAt,
+  type SessionTabsState
+} from "../state/sessionTabs"
 import {
   COLORS,
   COMMANDS,
@@ -18,8 +34,16 @@ import {
   BridgeTransport,
   type BridgeHandlers
 } from "../protocol/transport"
-import type { EventEnvelope, ProtocolMessage } from "../protocol/schema"
-import { createSessionStore, type SessionStore } from "../state/sessionStore"
+import type {
+  EventEnvelope,
+  ProtocolMessage,
+  SessionMetadataPayload
+} from "../protocol/schema"
+import {
+  createSessionStore,
+  createSessionStoreProxy,
+  type SessionStore
+} from "../state/sessionStore"
 import {
   commandInputChanged,
   commandInputEnter,
@@ -39,7 +63,9 @@ import {
   type CommandMenuState
 } from "./commandMenuState"
 import { InputBar } from "./InputBar"
+import { SessionOpenModal } from "./SessionOpenModal"
 import { StatusBar } from "./StatusBar"
+import { TabBar } from "./TabBar"
 
 export interface KeyPress {
   readonly ctrl: boolean
@@ -54,6 +80,8 @@ export interface ControllerViewPort {
 export interface TuiControllerOptions {
   store: SessionStore
   view: ControllerViewPort
+  onSessionsListed?: (sessions: readonly SessionMetadataPayload[]) => void
+  onSessionDeleted?: (sessionId: string) => void
   logger?: { log: (message: string, extra?: Record<string, unknown>) => void }
   createTransport?: (handlers: BridgeHandlers) => BridgeTransport
   exit?: (code: number) => void
@@ -61,7 +89,13 @@ export interface TuiControllerOptions {
 }
 
 export class TuiController {
-  private readonly store: SessionStore
+  private store: SessionStore
+  private activeSessionId: string = TEXT.common.empty
+  private readonly sessionStores = new Map<string, SessionStore>()
+  private readonly requestStores = new Map<string, SessionStore>()
+  private readonly listRequests = new Set<string>()
+  private readonly onSessionsListed: NonNullable<TuiControllerOptions["onSessionsListed"]>
+  private readonly onSessionDeleted: NonNullable<TuiControllerOptions["onSessionDeleted"]>
   private readonly view: ControllerViewPort
   private readonly logger: NonNullable<TuiControllerOptions["logger"]>
   private readonly createTransport: NonNullable<TuiControllerOptions["createTransport"]>
@@ -71,8 +105,14 @@ export class TuiController {
   private transport: BridgeTransport | undefined
   private closing = false
 
+  get isClosing(): boolean {
+    return this.closing
+  }
+
   constructor(options: TuiControllerOptions) {
     this.store = options.store
+    this.onSessionsListed = options.onSessionsListed ?? (() => {})
+    this.onSessionDeleted = options.onSessionDeleted ?? (() => {})
     this.view = options.view
     this.logger = options.logger ?? { log: () => {} }
     this.createTransport =
@@ -119,10 +159,66 @@ export class TuiController {
       this.logger.log(TEXT.logs.backendError, { ...event.payload })
     }
 
-    this.store.applyEvent(event as EventEnvelope)
+    if (event.type === PROTOCOL.eventTypes.sessionListResult) {
+      for (const sessionStore of new Set(this.sessionStores.values())) {
+        sessionStore.applyEvent(event)
+      }
+      this.store.applyEvent(event)
+      this.listRequests.delete(event.correlationId)
+      this.onSessionsListed(event.payload.sessions)
+      return
+    }
+
+    if (event.type === PROTOCOL.eventTypes.sessionDeleteResult) {
+      this.requestStores.delete(event.correlationId)
+      this.onSessionDeleted(event.payload.sessionId)
+      return
+    }
+
+    if (event.type === PROTOCOL.eventTypes.sessionSnapshot) {
+      this.sessionStores.get(event.payload.session.id)?.applyEvent(event)
+      if (event.correlationId) this.requestStores.delete(event.correlationId)
+      return
+    }
+
+    const target = event.correlationId
+      ? this.requestStores.get(event.correlationId) ??
+        (this.listRequests.has(event.correlationId) ? this.store : undefined)
+      : this.store
+    if (!target) return
+
+    const awaitingDone = event.correlationId
+      ? target.isAwaitingDone(event.correlationId)
+      : false
+    target.applyEvent(event as EventEnvelope)
+    if (
+      event.correlationId &&
+      ((event.type === PROTOCOL.eventTypes.streamDelta && event.payload.final) ||
+        (event.type === PROTOCOL.eventTypes.errorEvent && !awaitingDone))
+    ) {
+      this.requestStores.delete(event.correlationId)
+      this.listRequests.delete(event.correlationId)
+    }
+  }
+
+  useSession(sessionId: string, store: SessionStore): void {
+    this.activeSessionId = sessionId
+    this.store = store
+    this.sessionStores.set(sessionId, store)
+  }
+
+  forgetSession(sessionId: string): void {
+    const forgotten = this.sessionStores.get(sessionId)
+    this.sessionStores.delete(sessionId)
+    if (!forgotten) return
+
+    for (const [correlationId, sessionStore] of this.requestStores) {
+      if (sessionStore === forgotten) this.requestStores.delete(correlationId)
+    }
   }
 
   onKey(key: KeyPress): void {
+    if (this.closing) return
     const pending = this.store.pendingToolRequest()
 
     if (pending) {
@@ -161,11 +257,12 @@ export class TuiController {
   }
 
   submit(text: string): void {
-    if (this.store.busy()) return
+    if (this.closing || this.store.busy()) return
 
     const correlationId = crypto.randomUUID()
     this.store.dispatch({ kind: COMMANDS.actionKinds.submit, correlationId, text })
-    this.transport?.prompt(text, correlationId)
+    this.requestStores.set(correlationId, this.store)
+    this.transport?.prompt(text, correlationId, this.activeSessionId)
   }
 
   cancelActive(): boolean {
@@ -173,7 +270,7 @@ export class TuiController {
     if (!correlationId) return false
 
     this.store.dispatch({ kind: COMMANDS.actionKinds.cancel, correlationId })
-    this.transport?.interrupt(correlationId)
+    this.transport?.interrupt(correlationId, undefined, this.activeSessionId)
     this.view.focusInput()
     return true
   }
@@ -185,7 +282,34 @@ export class TuiController {
 
   clearContext(): void {
     this.store.dispatch({ kind: COMMANDS.actionKinds.clear })
-    this.transport?.clear(crypto.randomUUID())
+    const correlationId = crypto.randomUUID()
+    this.requestStores.set(correlationId, this.store)
+    this.transport?.clear(correlationId, this.activeSessionId)
+    this.view.focusInput()
+  }
+
+  listSessions(): void {
+    const correlationId = crypto.randomUUID()
+    this.listRequests.add(correlationId)
+    this.transport?.listSessions(correlationId)
+  }
+
+  deleteSession(sessionId: string): void {
+    const correlationId = crypto.randomUUID()
+    const target = this.sessionStores.get(sessionId) ?? this.store
+    this.requestStores.set(correlationId, target)
+    this.transport?.deleteSession(sessionId, correlationId)
+  }
+
+  switchSession(sessionId: string): void {
+    const correlationId = crypto.randomUUID()
+    this.requestStores.set(correlationId, this.store)
+    this.store.dispatch({
+      kind: COMMANDS.actionKinds.sessionSwitch,
+      correlationId,
+      sessionId
+    })
+    this.transport?.switchSession(sessionId, correlationId)
     this.view.focusInput()
   }
 
@@ -230,6 +354,7 @@ export class TuiController {
   }
 
   private readonly onExitSignal = (signal?: NodeJS.Signals): void => {
+    if (this.closing) return
     // Ctrl+C nunca encerra: SIGINT segue a mesma decisão do handler de teclado.
     if (signal === COMMANDS.signals.interrupt) {
       this.onSigint()
@@ -245,7 +370,11 @@ export class TuiController {
 
     const correlationId = this.store.activeRequest()
     if (correlationId) {
-      this.transport?.interrupt(correlationId, PROTOCOL.cancelReasons.shutdown)
+      this.transport?.interrupt(
+        correlationId,
+        PROTOCOL.cancelReasons.shutdown,
+        this.activeSessionId
+      )
     }
 
     try {
@@ -264,11 +393,26 @@ export class TuiController {
 
 export function App() {
   const renderer = useRenderer()
-  const store = createSessionStore()
+  const initialDraftId = crypto.randomUUID()
+  const [tabs, setTabs] = createSignal<SessionTabsState>(
+    createDraftSessionTab(emptySessionTabs, initialDraftId)
+  )
+  const sessionStores = new Map<string, SessionStore>([
+    [initialDraftId, createSessionStore()]
+  ])
+  const storeForSession = (sessionId: string): SessionStore => {
+    const existing = sessionStores.get(sessionId)
+    if (existing) return existing
+    const created = createSessionStore()
+    sessionStores.set(sessionId, created)
+    return created
+  }
+  const store = createSessionStoreProxy(() => storeForSession(tabs().activeId))
 
   let inputRef: InputRenderable | undefined
 
-  // Menu "/" puramente visual: estado local, sem tocar no host nem no store.
+  // O reducer do menu continua puro; ações reais (sessões) são consumidas por
+  // efeitos abaixo e traduzidas em chamadas ao controlador.
   const [menuState, setMenuState] = createSignal<CommandMenuState>(initialCommandMenuState)
   const menuOpen = () => menuState().open
 
@@ -283,10 +427,12 @@ export function App() {
 
   // Um único campo de digitação: "/" abre/filtra; apagar o "/" fecha o menu.
   const onInputValue = (value: string) => {
+    if (controller.isClosing) return
     applyInputResult(commandInputChanged(menuState(), value))
   }
 
   const onSubmit = (text: string) => {
+    if (controller.isClosing) return
     // Saída é só por comando explícito: nunca vai para o host como prompt.
     if (isExitCommand(inputRef?.value ?? text)) {
       setMenuState(current => ({
@@ -307,6 +453,16 @@ export function App() {
 
     if (!wasOpen && text.length > 0) {
       controller.submit(text)
+      const sessionId = tabs().activeId
+      if (tabs().drafts.includes(sessionId)) {
+        setTabs(current =>
+          materializeDraftSessionTab(
+            current,
+            sessionId,
+            text.trim().slice(LIMITS.zero, LIMITS.sessionTitleChars)
+          )
+        )
+      }
       if (inputRef) inputRef.value = TEXT.common.empty
     }
   }
@@ -322,7 +478,7 @@ export function App() {
 
   const viewPort: ControllerViewPort = {
     focusInput: () => {
-      if (!menuState().apiKey) inputRef?.focus()
+      if (!menuState().apiKey && !sessionModalOpen()) inputRef?.focus()
     },
     close: async () => {
       // Destrói o renderer e aguarda o flush de restauração do terminal.
@@ -354,8 +510,18 @@ export function App() {
   const controller = new TuiController({
     store,
     view: viewPort,
+    onSessionsListed: sessions => {
+      for (const session of sessions) {
+        setTabs(current =>
+          addSessionTab(current, session.id, session.title?.trim() || session.id)
+        )
+        storeForSession(session.id)
+      }
+    },
+    onSessionDeleted: sessionId => removeTab(sessionId),
     onSigint: () => handleCtrlC()
   })
+  controller.useSession(initialDraftId, storeForSession(initialDraftId))
 
   const [copyNotice, setCopyNotice] = createSignal<string>(TEXT.common.empty)
   let noticeTimer: ReturnType<typeof setTimeout> | undefined
@@ -366,6 +532,237 @@ export function App() {
     if (noticeTimer) clearTimeout(noticeTimer)
     noticeTimer = setTimeout(() => setCopyNotice(TEXT.common.empty), TIME.noticeDurationMs)
   }
+
+  // Abas de sessão: cada aba mantém seu store; drafts só são persistidos no primeiro prompt.
+  const [sessionModalOpen, setSessionModalOpen] = createSignal(false)
+  const [sessionQuery, setSessionQuery] = createSignal<string>(TEXT.common.empty)
+  const [sessionIndex, setSessionIndex] = createSignal<number>(LIMITS.zero)
+  const [sessionPicked, setSessionPicked] = createSignal<boolean>(false)
+
+  const sessionChoices = () => sessionSuggestions(store.sessions(), sessionQuery())
+
+  const focusChat = () => {
+    if (!menuState().apiKey && !sessionModalOpen()) inputRef?.focus()
+  }
+
+  const closeSessionModal = () => {
+    setSessionModalOpen(false)
+    setSessionQuery(TEXT.common.empty)
+    setSessionIndex(LIMITS.zero)
+    setSessionPicked(false)
+    focusChat()
+  }
+
+  const openSessionModal = () => {
+    setMenuState(current => reduceCommandMenu(current, { kind: COMMANDS.actionKinds.close }))
+    if (inputRef) inputRef.value = TEXT.common.empty
+    setSessionQuery(TEXT.common.empty)
+    setSessionIndex(LIMITS.zero)
+    setSessionPicked(false)
+    setSessionModalOpen(true)
+    inputRef?.blur()
+    controller.listSessions()
+  }
+
+  const discardEmptyDraft = (state: SessionTabsState): SessionTabsState => {
+    const sessionId = state.activeId
+    const activeStore = sessionStores.get(sessionId)
+    if (
+      state.drafts.includes(sessionId) &&
+      activeStore?.messages().length === LIMITS.zero &&
+      !activeStore.busy()
+    ) {
+      sessionStores.delete(sessionId)
+      controller.forgetSession(sessionId)
+      return discardDraftSessionTab(state, sessionId)
+    }
+    return state
+  }
+
+  const selectSession = (sessionId: string, state: SessionTabsState) => {
+    const targetStore = storeForSession(sessionId)
+    controller.useSession(sessionId, targetStore)
+    if (
+      !state.drafts.includes(sessionId) &&
+      targetStore.session().session !== sessionId &&
+      targetStore.state().awaitingSnapshot &&
+      targetStore.messages().length === LIMITS.zero &&
+      !targetStore.busy()
+    ) {
+      controller.switchSession(sessionId)
+    }
+    focusChat()
+  }
+
+  const newTab = () => {
+    const current = discardEmptyDraft(tabs())
+    const sessionId = crypto.randomUUID()
+    const next = createDraftSessionTab(current, sessionId)
+    setTabs(next)
+    selectSession(sessionId, next)
+  }
+
+  const activateTab = (sessionId: string) => {
+    const current = tabs()
+    if (current.activeId === sessionId) return
+
+    const cleaned = discardEmptyDraft(current)
+    const next = activateSessionTab(cleaned, sessionId)
+    if (next === current) return
+    setTabs(next)
+    selectSession(sessionId, next)
+  }
+
+  const activateTabAt = (index: number) => {
+    const sessionId = sessionTabAt(tabs(), index)
+    if (sessionId) activateTab(sessionId)
+  }
+
+  const removeTab = (sessionId: string) => {
+    const current = tabs()
+    sessionStores.delete(sessionId)
+    controller.forgetSession(sessionId)
+    const next = closeSessionTab(current, sessionId)
+    if (next === current) return
+
+    if (next.tabs.length === LIMITS.zero) {
+      const newDraft = createDraftSessionTab(next, crypto.randomUUID())
+      setTabs(newDraft)
+      selectSession(newDraft.activeId, newDraft)
+      return
+    }
+    setTabs(next)
+    if (current.activeId === sessionId) selectSession(next.activeId, next)
+  }
+
+  const closeTab = (sessionId: string) => {
+    if (tabs().drafts.includes(sessionId)) {
+      removeTab(sessionId)
+      return
+    }
+    controller.deleteSession(sessionId)
+  }
+
+  const closeActiveTab = () => {
+    const active = tabs().activeId
+    if (!active) {
+      showNotice(TEXT.notices.noActiveSession)
+      return
+    }
+    closeTab(active)
+  }
+
+  const cycleTab = (delta: -1 | 1) => {
+    const next = cycleSessionTab(tabs(), delta)
+    if (next === tabs()) return
+    const cleaned = discardEmptyDraft(tabs())
+    const selected = cycleSessionTab(cleaned, delta)
+    setTabs(selected)
+    selectSession(selected.activeId, selected)
+  }
+
+  const copyActiveSessionId = () => {
+    const sessionId = tabs().activeId
+    if (!sessionId) {
+      showNotice(TEXT.notices.noActiveSession)
+      return
+    }
+
+    void copyTextToClipboard(sessionId, {
+      platform: () => process.platform,
+      osc52: value => {
+        try {
+          return renderer.copyToClipboardOSC52(value)
+        } catch {
+          return false
+        }
+      }
+    }).then(copied => {
+      showNotice(copied ? TEXT.notices.copied : TEXT.notices.copyFailed)
+    })
+  }
+
+  const openSessionById = (rawId: string) => {
+    const sessionId = normalizeSessionId(rawId)
+    if (!sessionId) {
+      showNotice(TEXT.notices.invalidSessionId)
+      return
+    }
+    closeSessionModal()
+    let next = discardEmptyDraft(tabs())
+    const title = store.sessions().find(session => session.id === sessionId)?.title?.trim()
+    next = openSessionTab(next, sessionId, title || sessionId)
+    setTabs(next)
+    selectSession(sessionId, next)
+  }
+
+  const typeSessionQuery = (value: string) => {
+    setSessionQuery(value)
+    setSessionIndex(LIMITS.zero)
+    setSessionPicked(false)
+  }
+
+  const moveSessionModal = (delta: -1 | 1) => {
+    const choices = sessionChoices()
+    if (choices.length === LIMITS.zero) return
+    setSessionIndex(current => moveSessionSuggestion(current, choices.length, delta))
+    setSessionPicked(true)
+  }
+
+  const submitSessionModal = () => {
+    const choices = sessionChoices()
+    if (sessionPicked() && choices[sessionIndex()]) {
+      openSessionById(choices[sessionIndex()].id)
+      return
+    }
+
+    const typed = normalizeSessionId(sessionQuery())
+    if (typed) {
+      openSessionById(typed)
+      return
+    }
+
+    if (choices[sessionIndex()]) {
+      openSessionById(choices[sessionIndex()].id)
+      return
+    }
+
+    showNotice(TEXT.notices.invalidSessionId)
+  }
+
+  // Ações escolhidas no menu /session são traduzidas aqui, no controlador.
+  createEffect(() => {
+    const action = menuState().pendingSessionAction
+    if (!action) return
+
+    sendMenuAction({ kind: COMMANDS.actionKinds.sessionActionConsumed })
+    switch (action) {
+      case COMMANDS.sessionActions.open:
+        openSessionModal()
+        break
+      case COMMANDS.sessionActions.new:
+        newTab()
+        break
+      case COMMANDS.sessionActions.close:
+        closeActiveTab()
+        break
+      case COMMANDS.sessionActions.copy:
+        copyActiveSessionId()
+        break
+      case COMMANDS.sessionActions.clear:
+        controller.clearContext()
+        break
+    }
+  })
+
+  let sessionModalWasOpen = false
+  createEffect(() => {
+    const open = sessionModalOpen()
+    if (open === sessionModalWasOpen) return
+    sessionModalWasOpen = open
+    if (open) inputRef?.blur()
+    else focusChat()
+  })
 
   function handleCtrlC(): void {
     // Teclado e SIGINT podem chegar juntos do mesmo pressionamento.
@@ -430,10 +827,79 @@ export function App() {
   }
 
   useKeyboard(key => {
+    if (controller.isClosing) {
+      key.preventDefault()
+      return
+    }
+
     if (key.ctrl && key.name === COMMANDS.keys.copy) {
       key.preventDefault()
       handleCtrlC()
       return
+    }
+
+    if (sessionModalOpen()) {
+      if (key.name === COMMANDS.keys.escape || key.name === COMMANDS.keys.esc) {
+        key.preventDefault()
+        closeSessionModal()
+        return
+      }
+      if (key.name === COMMANDS.keys.up) {
+        key.preventDefault()
+        moveSessionModal(-1)
+        return
+      }
+      if (key.name === COMMANDS.keys.down) {
+        key.preventDefault()
+        moveSessionModal(1)
+      }
+      return
+    }
+
+    if (key.ctrl && key.name === COMMANDS.keys.newTab) {
+      key.preventDefault()
+      newTab()
+      return
+    }
+
+    if (key.ctrl && key.name === COMMANDS.keys.closeTab) {
+      key.preventDefault()
+      closeActiveTab()
+      return
+    }
+
+    if (key.ctrl && key.name === COMMANDS.keys.nextTab) {
+      key.preventDefault()
+      cycleTab(1)
+      return
+    }
+
+    if (key.ctrl && key.name === COMMANDS.keys.previousTab) {
+      key.preventDefault()
+      cycleTab(-1)
+      return
+    }
+
+    if (key.ctrl && key.name === COMMANDS.keys.openSession) {
+      key.preventDefault()
+      openSessionModal()
+      return
+    }
+
+    if (key.ctrl && key.name === COMMANDS.keys.copySessionId) {
+      key.preventDefault()
+      copyActiveSessionId()
+      return
+    }
+
+    if (key.meta || key.option) {
+      const digits: readonly string[] = COMMANDS.keys.tabDigits
+      const digit = digits.indexOf(key.name ?? TEXT.common.empty)
+      if (digit >= LIMITS.zero) {
+        key.preventDefault()
+        activateTabAt(digit)
+        return
+      }
     }
 
     if (menuOpen()) {
@@ -471,7 +937,10 @@ export function App() {
 
     controller.onKey(key)
   })
-  onMount(() => controller.start())
+  onMount(() => {
+    controller.start()
+    controller.listSessions()
+  })
   onCleanup(() => {
     if (noticeTimer) clearTimeout(noticeTimer)
     controller.dispose()
@@ -486,6 +955,14 @@ export function App() {
         backgroundColor: COLORS.background
       }}
     >
+      <TabBar
+        state={tabs()}
+        onActivate={activateTab}
+        onClose={closeTab}
+        onNew={newTab}
+        onCycle={cycleTab}
+      />
+
       <box
         style={{
           width: LAYOUT.fullWidth,
@@ -494,7 +971,22 @@ export function App() {
           minHeight: LAYOUT.zero
         }}
       >
-        <ChatView store={store} onJump={() => store.dispatch({ kind: COMMANDS.actionKinds.jump, jump: false })} />
+        <Show when={sessionModalOpen()}>
+          <SessionOpenModal
+            query={sessionQuery()}
+            index={sessionIndex()}
+            suggestions={sessionChoices()}
+            onType={typeSessionQuery}
+            onSubmit={submitSessionModal}
+            onCancel={closeSessionModal}
+            onPick={openSessionById}
+          />
+        </Show>
+        <ChatView
+          store={store}
+          sessionId={tabs().activeId}
+          onJump={() => store.dispatch({ kind: COMMANDS.actionKinds.jump, jump: false })}
+        />
         <Show when={menuOpen()}>
           <CommandMenu state={menuState()} onAction={sendMenuAction} />
         </Show>

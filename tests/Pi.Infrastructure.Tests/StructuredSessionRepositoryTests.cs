@@ -36,6 +36,32 @@ public class StructuredSessionRepositoryTests
     }
 
     [Fact]
+    public async Task DeleteAsync_RemovesStructuredAndLegacySessions()
+    {
+        var directory = Directory.CreateTempSubdirectory("pi-structured-").FullName;
+
+        try
+        {
+            var sut = new JsonSessionRepository(new SessionSettings { Directory = directory });
+            await sut.AppendAsync("structured", SessionMessage.Create("user", "oi"));
+            var legacyPath = Path.Combine(directory, "legacy.json");
+            await File.WriteAllTextAsync(legacyPath, "{}");
+
+            await sut.DeleteAsync("structured");
+            await sut.DeleteAsync("legacy");
+
+            Assert.False(Directory.Exists(Path.Combine(directory, "structured")));
+            Assert.False(File.Exists(legacyPath));
+            Assert.Null(await sut.GetAsync("structured"));
+            Assert.Null(await sut.GetAsync("legacy"));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task AppendGet_MetadataUpdated()
     {
         var directory = Directory.CreateTempSubdirectory("pi-structured-").FullName;
@@ -96,6 +122,11 @@ public class StructuredSessionRepositoryTests
             Assert.Equal("modelo", loaded.Model);
             Assert.Equal(2, loaded.Messages.Count);
             Assert.Equal("oi", loaded.Messages[0].Text);
+
+            var listed = await sut.ListWithMetadataAsync();
+            var item = Assert.Single(listed);
+            Assert.Equal("antiga", item.Id);
+            Assert.Equal("oi", item.Title);
         }
         finally
         {
@@ -133,6 +164,45 @@ public class StructuredSessionRepositoryTests
             Assert.NotNull(loaded);
             Assert.Equal("default", loaded!.Id);
             Assert.Single(loaded.Messages);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AppendAsync_MigratesLegacyHistoryBeforeTheNewMessage()
+    {
+        var directory = Directory.CreateTempSubdirectory("pi-structured-").FullName;
+
+        try
+        {
+            const string legacy = """
+                {
+                  "id": "antiga",
+                  "model": "modelo",
+                  "agent": "geral",
+                  "cwd": "C:/temp",
+                  "branch": "main",
+                  "messages": [
+                    { "role": "user", "text": "histórico", "timestamp": "2026-01-01T00:00:00Z" }
+                  ],
+                  "context": { "used": 0, "limit": 1024, "percent": 0 },
+                  "updatedAt": "2026-01-01T00:00:00Z"
+                }
+                """;
+            await File.WriteAllTextAsync(Path.Combine(directory, "antiga.json"), legacy);
+            var sut = new JsonSessionRepository(new SessionSettings { Directory = directory });
+            var metadata = SessionMetadata.Create("antiga", "modelo", "geral", "C:/temp", "main")
+                with { Title = "histórico novo" };
+
+            await sut.AppendAsync("antiga", SessionMessage.Create("user", "nova mensagem"), metadata);
+
+            var loaded = await sut.GetAsync("antiga");
+            Assert.NotNull(loaded);
+            Assert.Equal(["histórico", "nova mensagem"], loaded!.Messages.Select(item => item.Text));
+            Assert.Equal("histórico novo", (await sut.ListWithMetadataAsync()).Single().Title);
         }
         finally
         {

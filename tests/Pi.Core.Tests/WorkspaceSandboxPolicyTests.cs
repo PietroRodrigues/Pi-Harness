@@ -60,6 +60,37 @@ public class WorkspaceSandboxPolicyTests
         Assert.False(WorkspaceSandboxPolicy.IsDangerous("git status"));
     }
 
+    [Fact]
+    public void IsAllowed_RecusaDiretorioVinculadoParaForaDoWorkspace()
+    {
+        var root = Directory.CreateTempSubdirectory("pi-sandbox-").FullName;
+        var outside = Directory.CreateTempSubdirectory("pi-sandbox-outside-").FullName;
+
+        try
+        {
+            var link = Path.Combine(root, "linked-outside");
+            try
+            {
+                Directory.CreateSymbolicLink(link, outside);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            {
+                // Alguns ambientes Windows não permitem criar links para testes.
+                return;
+            }
+
+            var policy = new WorkspaceSandboxPolicy(root);
+            Assert.False(policy.IsAllowed(Path.Combine(link, "secret.txt")));
+            Assert.Throws<UnauthorizedAccessException>(
+                () => policy.ResolvePath(Path.Combine(link, "secret.txt")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
     private sealed class FakeTool(string name, ToolRisk risk) : IAgentTool
     {
         public string Name { get; } = name;

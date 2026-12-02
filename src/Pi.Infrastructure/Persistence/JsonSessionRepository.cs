@@ -102,7 +102,8 @@ public sealed class JsonSessionRepository(SessionSettings settings) : ISessionRe
                 snapshot.Branch,
                 snapshot.UpdatedAt,
                 snapshot.UpdatedAt,
-                snapshot.Messages.Count);
+                snapshot.Messages.Count,
+                SessionMetadata.TitleFromMessages(snapshot.Messages));
 
             await WriteMetadataAtomicAsync(metadataPath, metadata, cancellationToken);
         }
@@ -123,6 +124,21 @@ public sealed class JsonSessionRepository(SessionSettings settings) : ISessionRe
     {
         var transcriptPath = SessionPaths.TranscriptPath(settings.Directory, id);
         var metadataPath = SessionPaths.MetadataPath(settings.Directory, id);
+
+        if (metadata is not null &&
+            !File.Exists(transcriptPath) &&
+            !File.Exists(metadataPath))
+        {
+            var legacyPath = SessionPaths.LegacyPath(settings.Directory, id);
+            if (File.Exists(legacyPath))
+            {
+                var legacy = await GetAsync(id, cancellationToken);
+                if (legacy is not null)
+                {
+                    await SaveAsync(legacy, cancellationToken);
+                }
+            }
+        }
 
         await TranscriptStore.AppendAsync(transcriptPath, message, cancellationToken);
 
@@ -182,10 +198,44 @@ public sealed class JsonSessionRepository(SessionSettings settings) : ISessionRe
             {
                 var metadata = await ReadMetadataAsync(metadataPath, cancellationToken);
                 result.Add(metadata);
+                continue;
             }
+
+            var snapshot = await GetAsync(id, cancellationToken);
+            if (snapshot is null) continue;
+
+            result.Add(new SessionMetadata(
+                snapshot.Id,
+                snapshot.Model,
+                snapshot.Agent,
+                snapshot.Cwd,
+                snapshot.Branch,
+                snapshot.UpdatedAt,
+                snapshot.UpdatedAt,
+                snapshot.Messages.Count,
+                SessionMetadata.TitleFromMessages(snapshot.Messages)));
         }
 
         return result;
+    }
+
+    public Task DeleteAsync(string id, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var sessionDirectory = SessionPaths.SessionDirectory(settings.Directory, id);
+        if (System.IO.Directory.Exists(sessionDirectory))
+        {
+            System.IO.Directory.Delete(sessionDirectory, recursive: true);
+        }
+
+        var legacyPath = SessionPaths.LegacyPath(settings.Directory, id);
+        if (File.Exists(legacyPath))
+        {
+            File.Delete(legacyPath);
+        }
+
+        return Task.CompletedTask;
     }
 
     private static async Task<SessionMetadata> ReadMetadataAsync(string path, CancellationToken cancellationToken)

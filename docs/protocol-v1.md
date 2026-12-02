@@ -63,10 +63,14 @@ o supervisor pede o encerramento gracioso do serviço (EOF no stdin) e remove o 
 | `type` | Payload | Efeito |
 |---|---|---|
 | `prompt_submit` | `{ text, sessionId? }` | Inicia um turno. `correlationId` identifica a resposta. |
-| `interrupt_turn` | `{ reason? }` | Cancela o turno ativo. Não encerra o host. |
+| `interrupt_turn` | `{ reason?, sessionId? }` | Cancela o turno da sessão indicada. Sem ID, mantém compatibilidade e cancela os turnos ativos. |
 | `tool_decision` | `{ toolRequestId, approved, reason? }` | Responde a um `tool_request` pendente. Sem resposta em 30 s = negação. |
 | `session_switch` | `{ sessionId }` | Carrega/cria sessão e publica `session_snapshot`. |
-| `session_clear` | `{ clearHistory? }` | Limpa o histórico e publica `session_snapshot`. |
+| `session_clear` | `{ clearHistory?, sessionId? }` | Limpa o histórico da sessão indicada e publica `session_snapshot`. |
+| `session_list` | `{}` | Lista os metadados das sessões salvas e responde com `session_list_result`. |
+| `session_delete` | `{ sessionId }` | Exclui permanentemente a sessão salva e responde com `session_delete_result`. |
+
+`session_switch` com um ID ainda não salvo cria uma sessão vazia em memória e publica o snapshot correspondente; nenhuma pasta ou arquivo é criado até o primeiro `prompt_submit`. Turnos e snapshots são isolados por `sessionId`.
 
 ## Eventos (Host → TUI)
 
@@ -78,6 +82,8 @@ o supervisor pede o encerramento gracioso do serviço (EOF no stdin) e remove o 
 | `tool_result` | `{ toolRequestId, name, ok, text }` | Depois da execução ou da negação. |
 | `context_metrics` | `{ used, limit, percent }` | Antes da chamada ao modelo e a cada chunk com contagem. |
 | `error_event` | `{ code, message }` | Falha de parsing, comando, modelo, sessão ou ferramenta. |
+| `session_list_result` | `{ sessions: SessionMetadata[] }` | Resposta a `session_list`, na ordem do repositório. |
+| `session_delete_result` | `{ sessionId }` | Confirma a exclusão permanente pedida por `session_delete`. |
 
 ### `SessionSnapshot`
 
@@ -108,6 +114,28 @@ o supervisor pede o encerramento gracioso do serviço (EOF no stdin) e remove o 
 
 > `tool_calls` e `tool_call_id` são opcionais e só aparecem quando o turno usou ferramentas. Snapshots antigos sem esses campos continuam válidos; uma mensagem `tool` sem `tool_call_id` correspondente não é reenviada ao modelo.
 
+### `SessionMetadata` (`session_list_result`)
+
+```json
+{
+  "sessions": [
+    {
+      "id": "default",
+      "model": "qwen3.8-2b-local",
+      "agent": "geral",
+      "cwd": "C:/projetos/Pi-Harness",
+      "branch": "main",
+      "createdAt": "2026-12-02T10:00:00.000Z",
+      "updatedAt": "2026-12-02T10:30:00.000Z",
+      "messageCount": 12,
+      "title": "Trecho da primeira mensagem"
+    }
+  ]
+}
+```
+
+> A lista inclui sessões do layout novo e sessões legadas em `<id>.json`.
+
 ## Persistência estruturada
 
 A persistência em disco usa dois arquivos por sessão, separados do envelope de protocolo:
@@ -115,7 +143,7 @@ A persistência em disco usa dois arquivos por sessão, separados do envelope de
 | Arquivo | Conteúdo |
 |---|---|
 | `.pi-harness/sessions/<id>/transcript.jsonl` | Mensagens append-only (uma linha JSON por `SessionMessage`). |
-| `.pi-harness/sessions/<id>/metadata.json` | Metadados atômicos (`SessionMetadata`: id, model, agent, cwd, branch, timestamps, messageCount). |
+| `.pi-harness/sessions/<id>/metadata.json` | Metadados atômicos (`SessionMetadata`: id, model, agent, cwd, branch, timestamps, messageCount e title). |
 
 O transcript é tolerante a linha final corrompida (ex.: crash durante escrita). O `SessionSnapshot` é reconstruído a partir do transcript + metadados na inicialização. Sessões legadas em `.pi-harness/sessions/<id>.json` continuam sendo lidas.
 

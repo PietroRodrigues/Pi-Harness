@@ -85,7 +85,6 @@ public sealed class ClientConnection : IDisposable
 public sealed class ClientSession(
     ClientEventSink sink,
     CommandRouter router,
-    AgentOrchestrator orchestrator,
     ILogger<ClientSession> logger)
 {
     public async Task RunAsync(ClientConnection connection, CancellationToken cancellationToken)
@@ -95,9 +94,6 @@ public sealed class ClientSession(
         try
         {
             await sink.AttachAsync(connection.Writer, CancellationToken.None);
-
-            // Replay do estado atual para o cliente que acabou de conectar.
-            await orchestrator.InitializeAsync(cancellationToken);
 
             while (!cancellationToken.IsCancellationRequested)
             {

@@ -1,7 +1,7 @@
 // Store reativo da TUI. Só expõe sinais e encaminha ações ao redutor puro.
 import { createSignal, type Accessor } from "solid-js"
 import { COMMANDS } from "../constants"
-import type { ContextUsagePayload, EventEnvelope, ToolRequestPayload } from "../protocol/schema"
+import type { ContextUsagePayload, EventEnvelope, SessionMetadataPayload, ToolRequestPayload } from "../protocol/schema"
 import {
   initialSessionState,
   reduceSession,
@@ -16,6 +16,7 @@ export interface SessionStore {
   messages: Accessor<ChatMessage[]>
   context: Accessor<ContextUsagePayload>
   session: Accessor<SessionInfo>
+  sessions: Accessor<SessionMetadataPayload[]>
   status: Accessor<string>
   jump: Accessor<boolean>
   activeRequest: Accessor<string | undefined>
@@ -38,6 +39,7 @@ export function createSessionStore(): SessionStore {
     messages: () => state().messages,
     context: () => state().context,
     session: () => state().session,
+    sessions: () => state().sessions,
     status: () => state().status,
     jump: () => state().jump,
     activeRequest: () => state().activeCorrelationId,
@@ -47,5 +49,24 @@ export function createSessionStore(): SessionStore {
     applyEvent: event => dispatch({ kind: COMMANDS.actionKinds.event, event }),
     isActive: correlationId => state().activeCorrelationId === correlationId,
     isAwaitingDone: correlationId => state().awaitingDone.includes(correlationId)
+  }
+}
+
+export function createSessionStoreProxy(resolve: () => SessionStore): SessionStore {
+  return {
+    state: () => resolve().state(),
+    messages: () => resolve().messages(),
+    context: () => resolve().context(),
+    session: () => resolve().session(),
+    sessions: () => resolve().sessions(),
+    status: () => resolve().status(),
+    jump: () => resolve().jump(),
+    activeRequest: () => resolve().activeRequest(),
+    busy: () => resolve().busy(),
+    pendingToolRequest: () => resolve().pendingToolRequest(),
+    dispatch: action => resolve().dispatch(action),
+    applyEvent: event => resolve().applyEvent(event),
+    isActive: correlationId => resolve().isActive(correlationId),
+    isAwaitingDone: correlationId => resolve().isAwaitingDone(correlationId)
   }
 }

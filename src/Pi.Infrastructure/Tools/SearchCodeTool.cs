@@ -96,6 +96,11 @@ public sealed class SearchCodeTool(
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            if (!sandbox.IsAllowed(file))
+            {
+                continue;
+            }
+
             var relative = Path.GetRelativePath(root, file)
                 .Replace(PiConstants.Paths.WindowsSeparator, PiConstants.Paths.UnixSeparator);
             if (IsIgnored(relative, ignorePatterns) ||
@@ -135,7 +140,9 @@ public sealed class SearchCodeTool(
             var relative = Path.GetRelativePath(root, directory)
                 .Replace(PiConstants.Paths.WindowsSeparator, PiConstants.Paths.UnixSeparator);
 
-            if (IgnoredDirectories.Contains(name) || IsIgnored(relative, ignorePatterns))
+            if (!sandbox.IsAllowed(directory) ||
+                IgnoredDirectories.Contains(name) ||
+                IsIgnored(relative, ignorePatterns))
             {
                 continue;
             }

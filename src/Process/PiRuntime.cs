@@ -48,8 +48,6 @@ public sealed class PiRuntime(CliArguments cli)
 
         var bootstrapper = host.Services.GetRequiredService<OllamaBootstrapper>();
         var router = host.Services.GetRequiredService<CommandRouter>();
-        var orchestrator = host.Services.GetRequiredService<AgentOrchestrator>();
-        var sessions = host.Services.GetRequiredService<ISessionRepository>();
         var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
         var server = cli.Mode == CliMode.Serve
             ? host.Services.GetRequiredService<LocalHostServer>()
@@ -65,6 +63,10 @@ public sealed class PiRuntime(CliArguments cli)
             lifetime.StopApplication();
         };
         Console.CancelKeyPress += onCancel;
+
+        // Inicia o Ollama em segundo plano. O servidor continua aceitando a TUI
+        // enquanto o provider local é preparado.
+        var ollamaStartup = bootstrapper.StartAsync(cancellationToken);
 
         try
         {
@@ -92,6 +94,10 @@ public sealed class PiRuntime(CliArguments cli)
             await host.StartAsync(cancellationToken);
             hostStarted = true;
 
+            // Publicar endpoint não basta: inicie logo o loop de aceitação para a
+            // TUI receber seu snapshot mesmo durante o bootstrap do Ollama.
+            var serverLoop = server?.RunAsync(lifetime.ApplicationStopping);
+
             // Quando iniciado pelo supervisor, o serviço acompanha a vida do
             // launcher: EOF no stdin redirecionado pede o encerramento gracioso.
             if (server is not null &&
@@ -101,7 +107,8 @@ public sealed class PiRuntime(CliArguments cli)
                 _ = MonitorStdinShutdownAsync(lifetime);
             }
 
-            await bootstrapper.StartAsync(CancellationToken.None);
+            // Garante que o Ollama está pronto antes de aceitar requisições.
+            await ollamaStartup;
 
             // Depois de garantir o servidor, consulta o num_ctx real do modelo;
             // falha é silenciosa.
@@ -112,12 +119,11 @@ public sealed class PiRuntime(CliArguments cli)
 
             if (server is not null)
             {
-                // O snapshot inicial é enviado quando o cliente se conecta.
-                await server.RunAsync(lifetime.ApplicationStopping);
+                // A TUI solicita a lista e os snapshots das sessões sob demanda.
+                await serverLoop!;
             }
             else
             {
-                await orchestrator.InitializeAsync(CancellationToken.None);
                 await host.Services.GetRequiredService<CommandDispatcher>()
                     .RunAsync(lifetime.ApplicationStopping);
             }
@@ -128,7 +134,6 @@ public sealed class PiRuntime(CliArguments cli)
 
             var shutdown = new ShutdownSequence(
                 (ShutdownStepDrain, router.DrainAsync),
-                (ShutdownStepSaveSession, () => sessions.SaveAsync(orchestrator.Snapshot, CancellationToken.None)),
                 (ShutdownStepCloseConnections, () => server?.CloseConnectionsAsync() ?? Task.CompletedTask),
                 (ShutdownStepStopHost, async () =>
                 {

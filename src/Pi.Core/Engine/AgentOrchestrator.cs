@@ -22,6 +22,7 @@ public sealed class AgentOrchestrator(
     private readonly IReadOnlyList<IAgentTool> _tools = (toolsCatalog ?? []).ToList();
     private CancellationTokenSource? _activeTurn;
     private SessionSnapshot _session = initialSession;
+    private volatile bool _deleting;
 
     public string SessionId => Volatile.Read(ref _session).Id;
 
@@ -42,24 +43,35 @@ public sealed class AgentOrchestrator(
         }
     }
 
-    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    public async Task InitializeAsync(
+        CancellationToken cancellationToken = default,
+        string correlationId = "")
     {
-        // O limite pode ter sido ajustado por /api/show após a leitura da configuração.
-        var current = Volatile.Read(ref _session);
-        var context = budget.Measure(current.Messages, string.Empty);
-        Volatile.Write(ref _session, current with { Context = context });
+        await _turnGate.WaitAsync(cancellationToken);
+        try
+        {
+            // O limite pode ter sido ajustado por /api/show após a leitura da configuração.
+            var current = Volatile.Read(ref _session);
+            var context = budget.Measure(current.Messages, string.Empty);
+            Volatile.Write(ref _session, current with { Context = context });
 
-        await PublishSnapshotAsync(cancellationToken);
-        await sink.PublishAsync(
-            EventTypes.ContextMetrics,
-            context,
-            string.Empty,
-            cancellationToken);
+            await sink.PublishAsync(
+                EventTypes.ContextMetrics,
+                context,
+                correlationId,
+                cancellationToken);
+            await PublishSnapshotAsync(cancellationToken, correlationId);
+        }
+        finally
+        {
+            _turnGate.Release();
+        }
     }
 
     public async Task RunTurnAsync(
         string text,
         string correlationId,
+        string? sessionId = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(text))
@@ -76,6 +88,46 @@ public sealed class AgentOrchestrator(
 
         try
         {
+            if (_deleting)
+            {
+                await PublishErrorAsync(
+                    correlationId,
+                    ErrorCodes.SessionFailure,
+                    PiConstants.Messages.SessionDeleting);
+                await PublishFinalAsync(correlationId);
+                return;
+            }
+
+            var currentSnapshot = Volatile.Read(ref _session);
+            if (string.IsNullOrWhiteSpace(sessionId) ||
+                string.Equals(SessionId, sessionId, StringComparison.Ordinal))
+            {
+                var persisted = await sessions.GetAsync(currentSnapshot.Id, turn.Token);
+                if (persisted is not null && persisted.Messages.Count > currentSnapshot.Messages.Count)
+                {
+                    Volatile.Write(ref _session, currentSnapshot with { Messages = [.. persisted.Messages] });
+                }
+            }
+
+            // A TUI pode enviar null enquanto a aba ainda é um rascunho. Nesse
+            // caso o primeiro prompt válido é o único ponto de materialização.
+            if (!string.IsNullOrWhiteSpace(sessionId) &&
+                !string.Equals(SessionId, sessionId, StringComparison.Ordinal))
+            {
+                var previous = Volatile.Read(ref _session);
+                var loaded = await sessions.GetAsync(sessionId, turn.Token);
+                var selected = loaded ?? SessionSnapshot.Create(
+                    sessionId,
+                    previous.Model,
+                    previous.Agent,
+                    previous.Cwd,
+                    previous.Branch,
+                    budget.EffectiveLimit);
+                Volatile.Write(ref _session, selected with
+                {
+                    Context = budget.Measure(selected.Messages, string.Empty)
+                });
+            }
             await RunTurnCoreAsync(text, correlationId, turn.Token);
 
             var current = Volatile.Read(ref _session);
@@ -85,13 +137,13 @@ public sealed class AgentOrchestrator(
                 UpdatedAt = DateTimeOffset.UtcNow.ToString(PiConstants.Formats.TimestampRoundtrip)
             });
             await PublishFinalAsync(correlationId);
-            await PublishSnapshotAsync(CancellationToken.None);
+            await PublishSnapshotAsync(CancellationToken.None, correlationId);
             await SaveMetadataAsync(CancellationToken.None);
         }
         catch (OperationCanceledException) when (turn.IsCancellationRequested)
         {
             await PublishFinalAsync(correlationId);
-            await PublishSnapshotAsync(CancellationToken.None);
+            await PublishSnapshotAsync(CancellationToken.None, correlationId);
             await SaveMetadataAsync(CancellationToken.None);
         }
         catch (Exception ex)
@@ -116,6 +168,35 @@ public sealed class AgentOrchestrator(
         }
 
         return Task.CompletedTask;
+    }
+
+    public async Task DeleteAsync(CancellationToken cancellationToken = default)
+    {
+        _deleting = true;
+        try
+        {
+            await InterruptAsync(CommandTypes.SessionDelete, cancellationToken);
+            await _turnGate.WaitAsync(cancellationToken);
+        }
+        catch
+        {
+            _deleting = false;
+            throw;
+        }
+
+        try
+        {
+            await sessions.DeleteAsync(SessionId, cancellationToken);
+        }
+        catch
+        {
+            _deleting = false;
+            throw;
+        }
+        finally
+        {
+            _turnGate.Release();
+        }
     }
 
     public async Task SwitchSessionAsync(
@@ -162,6 +243,7 @@ public sealed class AgentOrchestrator(
         try
         {
             var current = Volatile.Read(ref _session);
+            var hadHistory = current.Messages.Count > 0;
             Volatile.Write(ref _session, current with
             {
                 Messages = [],
@@ -169,7 +251,10 @@ public sealed class AgentOrchestrator(
                 UpdatedAt = DateTimeOffset.UtcNow.ToString(PiConstants.Formats.TimestampRoundtrip)
             });
             await PublishSnapshotAsync(cancellationToken);
-            await sessions.SaveAsync(Snapshot, CancellationToken.None);
+            if (hadHistory)
+            {
+                await sessions.SaveAsync(Snapshot, CancellationToken.None);
+            }
         }
         finally
         {
@@ -199,8 +284,21 @@ public sealed class AgentOrchestrator(
             SessionMessage.Create(PiConstants.Roles.User, userText)
         };
 
-        // Append do usuário ao transcript.
-        await sessions.AppendAsync(_session.Id, working[^1], null, cancellationToken);
+        // A primeira gravação cria transcript e metadados; a sessão só é materializada
+        // depois que há uma mensagem real, nunca ao abrir ou alternar uma aba vazia.
+        var currentSession = Volatile.Read(ref _session);
+        var metadataMessages = new List<SessionMessage>(currentSession.Messages) { working[^1] };
+        var firstPromptMetadata = new SessionMetadata(
+            currentSession.Id,
+            currentSession.Model,
+            currentSession.Agent,
+            currentSession.Cwd,
+            currentSession.Branch,
+            currentSession.UpdatedAt,
+            DateTimeOffset.UtcNow.ToString(PiConstants.Formats.TimestampRoundtrip),
+            metadataMessages.Count,
+            SessionMetadata.TitleFromMessages(metadataMessages));
+        await sessions.AppendAsync(_session.Id, working[^1], firstPromptMetadata, cancellationToken);
 
         var definitions = _tools.Select(ToDefinition).ToList();
         var response = new StringBuilder();
@@ -355,6 +453,8 @@ public sealed class AgentOrchestrator(
     private async Task SaveMetadataAsync(CancellationToken cancellationToken)
     {
         var current = Volatile.Read(ref _session);
+        var persisted = await sessions.GetAsync(current.Id, cancellationToken);
+        var messages = persisted?.Messages ?? current.Messages;
         var metadata = new SessionMetadata(
             current.Id,
             current.Model,
@@ -363,7 +463,8 @@ public sealed class AgentOrchestrator(
             current.Branch,
             current.UpdatedAt,
             DateTimeOffset.UtcNow.ToString(PiConstants.Formats.TimestampRoundtrip),
-            current.Messages.Count);
+            messages.Count,
+            SessionMetadata.TitleFromMessages(messages));
 
         // Atualiza apenas metadados (o transcript já foi appendado durante o turno).
         await sessions.UpdateMetadataAsync(metadata, cancellationToken);
@@ -390,11 +491,11 @@ public sealed class AgentOrchestrator(
                 ? PiConstants.Json.EmptyToolSchema
                 : tool.ParametersSchema);
 
-    private async Task PublishSnapshotAsync(CancellationToken cancellationToken) =>
+    private async Task PublishSnapshotAsync(CancellationToken cancellationToken, string correlationId = "") =>
         await sink.PublishAsync(
             EventTypes.SessionSnapshot,
             new SessionSnapshotEvent(Snapshot),
-            string.Empty,
+            correlationId,
             cancellationToken);
 
     private async Task PublishFinalAsync(string correlationId) =>

@@ -13,6 +13,39 @@ namespace Pi.Core.Tests;
 public class AgentOrchestratorTests
 {
     [Fact]
+    public async Task SessionRegistry_MantemTurnosDeSessoesDistintasEmParalelo()
+    {
+        var settings = new AgentSettings("sistema", 1000, 10);
+        var provider = new SimultaneousProvider();
+        var sink = new RecordingSink();
+        var sessions = new MemorySessions();
+        var tools = new ToolExecutionCoordinator([], new AllowPolicy(), sink);
+        var registry = new SessionOrchestratorRegistry(
+            provider,
+            new ContextBudgetManager(settings),
+            tools,
+            sessions,
+            sink,
+            settings,
+            SessionSnapshot.Create("template", "fake", "geral", "C:/temp", "main"));
+
+        var first = await registry.GetAsync("s1");
+        var second = await registry.GetAsync("s2");
+        Assert.NotSame(first, second);
+        Assert.Empty(await sessions.ListAsync());
+
+        await Task.WhenAll(
+            first.RunTurnAsync("primeira", "r1", "s1"),
+            second.RunTurnAsync("segunda", "r2", "s2"))
+            .WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal("s1", first.Snapshot.Id);
+        Assert.Equal("s2", second.Snapshot.Id);
+        Assert.Equal("primeira", (await sessions.GetAsync("s1"))!.Messages[0].Text);
+        Assert.Equal("segunda", (await sessions.GetAsync("s2"))!.Messages[0].Text);
+    }
+
+    [Fact]
     public async Task RunTurnAsync_TransmiteTokensEMetricasEPersisteHistorico()
     {
         var settings = new AgentSettings("sistema", 1000, 10);
@@ -40,6 +73,7 @@ public class AgentOrchestratorTests
         Assert.Equal(2, saved!.Messages.Count);
         Assert.Equal("oi", saved.Messages[0].Text);
         Assert.Equal("Olá mundo", saved.Messages[1].Text);
+        Assert.Equal("oi", sessions.GetMetadata("s1")?.Title);
     }
 
     [Fact]
@@ -257,6 +291,27 @@ public class AgentOrchestratorTests
         }
     }
 
+    private sealed class SimultaneousProvider : ILlmProvider
+    {
+        private readonly TaskCompletionSource _bothStarted =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _started;
+
+        public string ModelName => "simultaneous";
+
+        public Task<string> SendAsync(string prompt, CancellationToken cancellationToken = default) =>
+            Task.FromResult("ok");
+
+        public async IAsyncEnumerable<LlmChunk> StreamAsync(
+            string prompt,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref _started) == 2) _bothStarted.TrySetResult();
+            await _bothStarted.Task.WaitAsync(cancellationToken);
+            yield return new LlmChunk("ok", true, 1, 1);
+        }
+    }
+
     private sealed class GatedProvider(Task gate) : ILlmProvider
     {
         public string ModelName => "gated";
@@ -337,8 +392,10 @@ public class AgentOrchestratorTests
 
     private sealed class MemorySessions : ISessionRepository
     {
-        private readonly Dictionary<string, SessionSnapshot> _items = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, SessionMetadata> _metadata = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, SessionSnapshot> _items =
+            new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, SessionMetadata> _metadata =
+            new(StringComparer.OrdinalIgnoreCase);
 
         public Task<SessionSnapshot?> GetAsync(string id, CancellationToken cancellationToken = default) =>
             Task.FromResult(_items.TryGetValue(id, out var snapshot) ? Clone(snapshot) : null);
@@ -379,6 +436,16 @@ public class AgentOrchestratorTests
             _metadata[metadata.Id] = metadata;
             return Task.CompletedTask;
         }
+
+        public Task DeleteAsync(string id, CancellationToken cancellationToken = default)
+        {
+            _items.TryRemove(id, out _);
+            _metadata.TryRemove(id, out _);
+            return Task.CompletedTask;
+        }
+
+        public SessionMetadata? GetMetadata(string id) =>
+            _metadata.TryGetValue(id, out var metadata) ? metadata : null;
 
         private static SessionSnapshot Clone(SessionSnapshot snapshot) =>
             new(

@@ -30,6 +30,10 @@ export const GLYPHS = {
   dot: "●",
   emDash: "—",
   section: "─",
+  close: "×",
+  plus: "+",
+  chevronLeft: "‹",
+  chevronRight: "›",
   space: " ",
   thinkingFrames: [".", "..", "..."]
 } as const
@@ -50,6 +54,12 @@ export const LAYOUT = {
   searchBoxWidth: 4,
   statusBarHeight: 2,
   modalHeight: 6,
+  tabBarHeight: 1,
+  sessionTabSlotWidth: 16,
+  tabChromeWidth: 8,
+  sessionModalHeaderLines: 4,
+  sessionModalFooterLines: 2,
+  sessionModalMaxRows: 6,
   labelWidth: 34,
   maxMenuItems: 7,
   maxSelectionItems: 8,

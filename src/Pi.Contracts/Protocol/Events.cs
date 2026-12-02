@@ -12,6 +12,8 @@ public static class EventTypes
     public const string ToolResult = "tool_result";
     public const string ContextMetrics = "context_metrics";
     public const string ErrorEvent = "error_event";
+    public const string SessionListResult = "session_list_result";
+    public const string SessionDeleteResult = "session_delete_result";
 }
 
 public static class ErrorCodes
@@ -43,5 +45,9 @@ public sealed record ToolResult(string ToolRequestId, string Name, bool Ok, stri
 public sealed record ContextMetrics(int Used, int Limit, double Percent);
 
 public sealed record ErrorInfo(string Code, string Message);
+
+public sealed record SessionListResult(IReadOnlyList<SessionMetadata> Sessions);
+
+public sealed record SessionDeleteResult(string SessionId);
 
 public sealed record SessionReady(string SessionId);

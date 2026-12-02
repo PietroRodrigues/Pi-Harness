@@ -26,7 +26,7 @@ export const TEXT = {
     }
   },
   environment: {
-    shortcuts: "Ctrl+C copiar/cancelar · /sair encerrar · Ctrl+L limpar · Ctrl+P foco",
+    shortcuts: "Ctrl+C copiar/cancelar · Ctrl+T/W abas · Ctrl+O abrir · Ctrl+Y ID · Ctrl+L limpar · /sair encerrar",
     currentDirectory: ".",
     headRefPattern: "^ref:\\s*refs/heads/(.+)$",
     multilineFlag: "m",
@@ -105,7 +105,7 @@ export const TEXT = {
     searchPlaceholder: "digite no campo abaixo...",
     esc: "esc",
     noMatches: "Nenhum item corresponde ao filtro.",
-    footer: "↑↓ navegar · ← voltar · → confirmar · Enter abrir · Esc fechar · demo sem envio",
+    footer: "↑↓ navegar · ← voltar · → confirmar · Enter abrir · Esc fechar",
     connectedSuffix: " · conectado: ",
     headerSuffix: " item(ns)",
     filterPrefix: ' · filtro: "',
@@ -123,6 +123,7 @@ export const TEXT = {
       "local-models": "Modelos locais",
       agents: "Agentes",
       session: "Sessões",
+      summarize: "Resumo",
       system: "Sistema",
       settings: "Configurações",
       tools: "Ferramentas",
@@ -131,6 +132,23 @@ export const TEXT = {
     },
     sectionPrefix: "─ ",
     dynamicDescriptionPrefix: "Modelos de "
+  },
+  sessionList: {
+    messageSingular: " mensagem",
+    messagePlural: " mensagens"
+  },
+  tabs: {
+    newSession: "New session",
+    hint: "Ctrl+T nova · Ctrl+W fechar · Ctrl+Y copiar ID · Ctrl+O abrir"
+  },
+  sessionOpen: {
+    title: "Abrir sessão",
+    close: "esc",
+    label: "ID ",
+    placeholder: "cole um ID ou escolha uma sessão salva",
+    empty: "Nenhuma sessão salva corresponde ao filtro.",
+    unknownHint: "ID desconhecido abre uma sessão vazia",
+    hint: "Enter abrir · ↑↓ escolher · Esc fechar"
   },
   menuInfo: {
     activeProvider: "Provedor ativo",
@@ -149,8 +167,6 @@ export const TEXT = {
     sandboxDetail: "visual · sem execução",
     approval: "Aprovação",
     approvalDetail: "Y / N / Esc",
-    newSession: "Nova sessão",
-    clearSession: "Limpar",
     summarizeSession: "Resumo",
     demoOnly: "apenas demonstração visual",
     history: "Histórico mantido",
@@ -188,6 +204,8 @@ export const TEXT = {
   notices: {
     copied: "Copiado!",
     copyFailed: "Não foi possível copiar",
+    invalidSessionId: "ID de sessão inválido",
+    noActiveSession: "Nenhuma aba ativa",
     turnCancelled: "Turno cancelado",
     exitHint: "Use /sair para encerrar",
     backendStoppedWithSignalClose: ")"

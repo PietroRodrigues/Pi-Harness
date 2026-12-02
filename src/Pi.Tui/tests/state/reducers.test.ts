@@ -143,4 +143,137 @@ describe("redutor da sessão", () => {
     expect(state.activeCorrelationId).toBeUndefined()
     expect(state.status).toBe("erro")
   })
+
+  it("limpa a conversa ao trocar de sessão e aplica o snapshot seguinte", () => {
+    let state = reduceSession(initialSessionState, {
+      kind: "submit",
+      correlationId: "r1",
+      text: "mensagem antiga"
+    })
+    state = reduceSession(state, {
+      kind: "sessionSwitch",
+      correlationId: "s1",
+      sessionId: "nova"
+    })
+
+    expect(state.messages).toEqual([])
+    expect(state.awaitingSnapshot).toBe(true)
+    expect(state.activeCorrelationId).toBeUndefined()
+    expect(state.session.session).toBe("nova")
+
+    state = reduceSession(state, {
+      kind: "event",
+      event: event(PROTOCOL.eventTypes.sessionSnapshot, {
+        session: {
+          id: "nova",
+          model: "qwen3.8-2b-local",
+          agent: "geral",
+          cwd: "C:/projeto",
+          branch: "main",
+          messages: [{ role: "user", text: "nova", timestamp: "2026-01-01T00:00:00Z" }],
+          context: { used: 5, limit: 32768, percent: 1 },
+          updatedAt: "2026-01-01T00:00:00Z"
+        }
+      })
+    })
+
+    expect(state.messages.map(message => message.text)).toEqual(["nova"])
+    expect(state.awaitingSnapshot).toBe(false)
+  })
+
+  it("ignora o final de um turno antigo depois da troca de sessão", () => {
+    let state = reduceSession(initialSessionState, {
+      kind: "submit",
+      correlationId: "r1",
+      text: "oi"
+    })
+    state = reduceSession(state, {
+      kind: "sessionSwitch",
+      correlationId: "s1",
+      sessionId: "s2"
+    })
+    state = reduceSession(state, {
+      kind: "event",
+      event: event(PROTOCOL.eventTypes.streamDelta, { text: "", final: true }, "r1")
+    })
+
+    expect(state.messages).toEqual([])
+  })
+
+  it("ignora o snapshot da sessão antiga publicado durante a troca", () => {
+    let state = reduceSession(initialSessionState, {
+      kind: "sessionSwitch",
+      correlationId: "s1",
+      sessionId: "nova"
+    })
+    state = reduceSession(state, {
+      kind: "event",
+      event: event(PROTOCOL.eventTypes.sessionSnapshot, {
+        session: {
+          id: "antiga",
+          model: "qwen3.8-2b-local",
+          agent: "geral",
+          cwd: "C:/projeto",
+          branch: "main",
+          messages: [{ role: "user", text: "antiga", timestamp: "2026-01-01T00:00:00Z" }],
+          context: { used: 5, limit: 32768, percent: 1 },
+          updatedAt: "2026-01-01T00:00:00Z"
+        }
+      })
+    })
+
+    expect(state.session.session).toBe("nova")
+    expect(state.messages).toEqual([])
+    expect(state.awaitingSnapshot).toBe(true)
+  })
+
+  it("ignora ferramentas do turno antigo depois da troca de sessão", () => {
+    let state = reduceSession(initialSessionState, {
+      kind: "submit",
+      correlationId: "r1",
+      text: "oi"
+    })
+    state = reduceSession(state, {
+      kind: "sessionSwitch",
+      correlationId: "s1",
+      sessionId: "s2"
+    })
+    state = reduceSession(state, {
+      kind: "event",
+      event: event(
+        PROTOCOL.eventTypes.toolRequest,
+        {
+          toolRequestId: "t1",
+          name: "read_file",
+          input: "arquivo.txt",
+          risk: "ReadOnly",
+          requiresDecision: false
+        },
+        "r1"
+      )
+    })
+
+    expect(state.messages).toEqual([])
+    expect(state.pendingToolRequest).toBeUndefined()
+  })
+
+  it("popula a lista de sessões a partir de session_list_result", () => {
+    const metadata = {
+      id: "s1",
+      model: "modelo",
+      agent: "geral",
+      cwd: "C:/temp",
+      branch: "main",
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-02T00:00:00Z",
+      messageCount: 3
+    }
+
+    const state = reduceSession(initialSessionState, {
+      kind: "event",
+      event: event(PROTOCOL.eventTypes.sessionListResult, { sessions: [metadata] }, "lista-1")
+    })
+
+    expect(state.sessions).toEqual([metadata])
+  })
 })

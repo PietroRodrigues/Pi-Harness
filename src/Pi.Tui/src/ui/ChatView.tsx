@@ -30,6 +30,7 @@ import {
 
 interface ChatViewProps {
   store: SessionStore
+  sessionId: string
   onJump: () => void
 }
 
@@ -213,30 +214,39 @@ export function ChatView(props: ChatViewProps) {
 
   // Medição local do turno: começa quando o campo entra em streaming e só
   // exibe o resumo quando a mesma mensagem termina. Sem delta válido, 0.0 tok/s.
-  const [summaries, setSummaries] = createSignal<Readonly<Record<string, string>>>({})
-  let responseId: string | undefined
-  let startedAt: number | undefined
-  let startTokens: number | undefined
+  const [summaries, setSummaries] = createSignal<
+    Readonly<Record<string, Readonly<Record<string, string>>>>
+  >({})
+  const runs = new Map<string, {
+    responseId?: string
+    startedAt?: number
+    startTokens?: number
+  }>()
 
   createEffect(() => {
+    const sessionId = props.sessionId
     const busy = props.store.busy()
     const messages = props.store.messages()
+    const run = runs.get(sessionId) ?? {}
+    runs.set(sessionId, run)
 
     if (busy) {
-      if (startedAt === undefined) {
-        responseId = streamingResponseId(messages)
-        startedAt = Date.now()
-        startTokens = props.store.context().used
+      if (run.startedAt === undefined) {
+        run.responseId = streamingResponseId(messages)
+        run.startedAt = Date.now()
+        run.startTokens = props.store.context().used
       }
       return
     }
 
-    const finished = finishedResponse(responseId, messages)
+    const finished = finishedResponse(run.responseId, messages)
     if (!finished) return
 
     const elapsedMs =
-      startedAt === undefined ? LIMITS.zero : Math.max(LIMITS.zero, Date.now() - startedAt)
-    const tokens = tokenDelta(props.store.context().used, startTokens)
+      run.startedAt === undefined
+        ? LIMITS.zero
+        : Math.max(LIMITS.zero, Date.now() - run.startedAt)
+    const tokens = tokenDelta(props.store.context().used, run.startTokens)
     const session = props.store.session()
     const line = responseSummaryLine({
       agent: session.agent,
@@ -245,10 +255,11 @@ export function ChatView(props: ChatViewProps) {
       tokens
     })
 
-    setSummaries(current => ({ ...current, [finished.id]: line }))
-    responseId = undefined
-    startedAt = undefined
-    startTokens = undefined
+    setSummaries(current => ({
+      ...current,
+      [sessionId]: { ...current[sessionId], [finished.id]: line }
+    }))
+    runs.set(sessionId, {})
   })
 
   const updateJump = () => {
@@ -335,7 +346,7 @@ export function ChatView(props: ChatViewProps) {
             <MessageBubble
               message={message}
               syntaxStyle={syntaxStyle}
-              summary={summaries()[message.id]}
+              summary={summaries()[props.sessionId]?.[message.id]}
               barWidth={renderer.width}
               thinking={thinkingText(Boolean(props.store.busy()), [message], tick())}
             />

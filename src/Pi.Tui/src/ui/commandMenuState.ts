@@ -1,5 +1,5 @@
-// Estado puramente local do menu "/". Nenhuma ação altera o host, o store de
-// sessão ou o protocolo: tudo aqui é demonstração visual da TUI.
+// Estado puramente local do menu "/". O reducer não conhece host nem transporte;
+// ações reais ficam pendentes no estado e são consumidas pelo App/controlador.
 import {
   COMMANDS,
   GLYPHS,
@@ -15,7 +15,8 @@ import {
   moveSelection,
   pathLabel,
   resolveNode,
-  type CommandNode
+  type CommandNode,
+  type SessionActionKind
 } from "./commandCatalog"
 import {
   catalogFor,
@@ -51,6 +52,7 @@ export interface CommandMenuState {
   readonly localAddPath: string
   readonly localAddBrowse: boolean
   readonly enabledTools: readonly string[]
+  readonly pendingSessionAction: SessionActionKind | undefined
 }
 
 export interface CommandMenuItem {
@@ -73,7 +75,8 @@ export const initialCommandMenuState: CommandMenuState = {
   apiKey: undefined,
   localAddPath: TEXT.common.empty,
   localAddBrowse: false,
-  enabledTools: [...TOOLS.enabledByDefault]
+  enabledTools: [...TOOLS.enabledByDefault],
+  pendingSessionAction: undefined
 }
 
 export type CommandMenuAction =
@@ -87,6 +90,7 @@ export type CommandMenuAction =
   | { kind: typeof COMMANDS.actionKinds.apiKeySubmit }
   | { kind: typeof COMMANDS.actionKinds.apiKeyCancel }
   | { kind: typeof COMMANDS.actionKinds.localAddType; value: string }
+  | { kind: typeof COMMANDS.actionKinds.sessionActionConsumed }
 
 function closed(state: CommandMenuState): CommandMenuState {
   return {
@@ -254,6 +258,9 @@ export function visibleItems(state: CommandMenuState): CommandMenuItem[] {
     return infoItems(state, node.source as InfoSource)
   }
 
+  // Ações são disparadas pelo submenu pai e nunca viram uma tela própria.
+  if (node.kind === COMMANDS.nodeKinds.action) return []
+
   const source = node.source as CatalogSource
   return filterCatalogItems(catalogItemsFor(state, source), state.query).map(item => ({
     id: item.id,
@@ -355,6 +362,9 @@ export function reduceCommandMenu(
     case COMMANDS.actionKinds.localAddType:
       return { ...state, localAddPath: action.value }
 
+    case COMMANDS.actionKinds.sessionActionConsumed:
+      return { ...state, pendingSessionAction: undefined }
+
     case COMMANDS.actionKinds.apiKeySubmit:
       return submitApiKey(state)
 
@@ -395,6 +405,13 @@ export function reduceCommandMenu(
       if (node.kind === COMMANDS.nodeKinds.group) {
         const child = childrenOf(node).find(entry => entry.command === selected.id)
         if (!child) return state
+
+        // Folhas de ação são disparadas no próprio Enter: não existe um nível
+        // visual abaixo delas para onde o menu possa descer.
+        if (child.kind === COMMANDS.nodeKinds.action) {
+          return closed({ ...state, pendingSessionAction: child.action })
+        }
+
         return {
           ...state,
           path: [...state.path, child.segment],

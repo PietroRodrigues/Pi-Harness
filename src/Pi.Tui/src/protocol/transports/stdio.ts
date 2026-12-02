@@ -120,8 +120,12 @@ export class StdioTransport implements Transport {
     this.send(PROTOCOL.commandTypes.promptSubmit, { text, sessionId: sessionId ?? null }, correlationId)
   }
 
-  interrupt(correlationId: string, reason: string = PROTOCOL.cancelReasons.user): void {
-    this.send(PROTOCOL.commandTypes.interruptTurn, { reason }, correlationId)
+  interrupt(
+    correlationId: string,
+    reason: string = PROTOCOL.cancelReasons.user,
+    sessionId?: string
+  ): void {
+    this.send(PROTOCOL.commandTypes.interruptTurn, { reason, sessionId: sessionId ?? null }, correlationId)
   }
 
   decide(toolRequestId: string, approved: boolean, correlationId: string, reason?: string): void {
@@ -136,8 +140,16 @@ export class StdioTransport implements Transport {
     this.send(PROTOCOL.commandTypes.sessionSwitch, { sessionId }, correlationId)
   }
 
-  clear(correlationId: string): void {
-    this.send(PROTOCOL.commandTypes.sessionClear, { clearHistory: true }, correlationId)
+  listSessions(correlationId: string): void {
+    this.send(PROTOCOL.commandTypes.sessionList, {}, correlationId)
+  }
+
+  deleteSession(sessionId: string, correlationId: string): void {
+    this.send(PROTOCOL.commandTypes.sessionDelete, { sessionId }, correlationId)
+  }
+
+  clear(correlationId: string, sessionId?: string): void {
+    this.send(PROTOCOL.commandTypes.sessionClear, { clearHistory: true, sessionId: sessionId ?? null }, correlationId)
   }
 
   dispose(): void {

@@ -29,7 +29,14 @@ describe("árvore de comandos em português simples", () => {
         "/local-models/scan"
       ],
       "/agents": ["/agents/list", "/agents/behavior"],
-      "/session": ["/session/list", "/session/new", "/session/clear", "/session/summarize"],
+      "/session": [
+        "/session/open",
+        "/session/new",
+        "/session/close",
+        "/session/copy",
+        "/session/clear",
+        "/session/summarize"
+      ],
       "/system": ["/system/appearance", "/system/settings", "/system/health"]
     }
 

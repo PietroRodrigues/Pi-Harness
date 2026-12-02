@@ -8,14 +8,20 @@ public static class CommandTypes
     public const string ToolDecision = "tool_decision";
     public const string SessionSwitch = "session_switch";
     public const string SessionClear = "session_clear";
+    public const string SessionList = "session_list";
+    public const string SessionDelete = "session_delete";
 }
 
 public sealed record PromptSubmit(string Text, string? SessionId = null);
 
-public sealed record InterruptTurn(string? Reason = null);
+public sealed record InterruptTurn(string? Reason = null, string? SessionId = null);
 
 public sealed record ToolDecision(string ToolRequestId, bool Approved, string? Reason = null);
 
 public sealed record SessionSwitch(string SessionId);
 
-public sealed record SessionClear(bool ClearHistory = true);
+public sealed record SessionClear(bool ClearHistory = true, string? SessionId = null);
+
+public sealed record SessionListRequest();
+
+public sealed record SessionDeleteRequest(string SessionId);

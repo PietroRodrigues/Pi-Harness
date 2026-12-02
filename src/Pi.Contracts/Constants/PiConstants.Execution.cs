@@ -30,6 +30,7 @@ public static partial class PiConstants
     // Finalidade: tetos numéricos usados pelo Core e pela Infrastructure.
     public static class Limits
     {
+        public const int SessionTitleCharacters = 48;
         public const int ContextWindowTokens = 32768;
         public const int HistoryMessages = 20;
         public const int MaxResults = 20;

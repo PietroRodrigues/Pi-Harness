@@ -19,6 +19,7 @@ export interface HostEndpoint {
 export interface SocketTransportOptions {
   /** Chamado uma única vez quando o endpoint não aceita a conexão inicial. */
   onUnavailable?: (reason: string) => void
+  onConnected?: () => void
 }
 
 export class SocketTransport implements Transport {
@@ -52,6 +53,7 @@ export class SocketTransport implements Transport {
         host: this.endpoint.host,
         port: this.endpoint.port
       })
+      this.options.onConnected?.()
     })
 
     socket.on(PROTOCOL.io.data, (chunk: string) => this.reader.push(chunk))
@@ -68,8 +70,12 @@ export class SocketTransport implements Transport {
     this.send(PROTOCOL.commandTypes.promptSubmit, { text, sessionId: sessionId ?? null }, correlationId)
   }
 
-  interrupt(correlationId: string, reason: string = PROTOCOL.cancelReasons.user): void {
-    this.send(PROTOCOL.commandTypes.interruptTurn, { reason }, correlationId)
+  interrupt(
+    correlationId: string,
+    reason: string = PROTOCOL.cancelReasons.user,
+    sessionId?: string
+  ): void {
+    this.send(PROTOCOL.commandTypes.interruptTurn, { reason, sessionId: sessionId ?? null }, correlationId)
   }
 
   decide(toolRequestId: string, approved: boolean, correlationId: string, reason?: string): void {
@@ -84,8 +90,16 @@ export class SocketTransport implements Transport {
     this.send(PROTOCOL.commandTypes.sessionSwitch, { sessionId }, correlationId)
   }
 
-  clear(correlationId: string): void {
-    this.send(PROTOCOL.commandTypes.sessionClear, { clearHistory: true }, correlationId)
+  listSessions(correlationId: string): void {
+    this.send(PROTOCOL.commandTypes.sessionList, {}, correlationId)
+  }
+
+  deleteSession(sessionId: string, correlationId: string): void {
+    this.send(PROTOCOL.commandTypes.sessionDelete, { sessionId }, correlationId)
+  }
+
+  clear(correlationId: string, sessionId?: string): void {
+    this.send(PROTOCOL.commandTypes.sessionClear, { clearHistory: true, sessionId: sessionId ?? null }, correlationId)
   }
 
   dispose(): void {

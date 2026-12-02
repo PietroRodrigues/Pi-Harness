@@ -22,6 +22,8 @@ export interface TopologyOptions {
   stdioFactory?: BackendProcessFactory
   /** Repassado ao socket quando a conexão inicial falha. */
   onSocketUnavailable?: (reason: string) => void
+  /** Chamado quando o socket fica pronto para receber comandos. */
+  onSocketConnected?: () => void
 }
 
 export function resolveEndpointPath(options: TopologyOptions = {}): string {
@@ -102,7 +104,8 @@ export function selectTransport(
 
   if (endpoint) {
     return new SocketTransport(handlers, logger, endpoint, {
-      onUnavailable: options.onSocketUnavailable
+      onUnavailable: options.onSocketUnavailable,
+      onConnected: options.onSocketConnected
     })
   }
 

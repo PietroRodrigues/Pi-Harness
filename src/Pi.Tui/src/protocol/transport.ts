@@ -12,6 +12,7 @@ import {
   StdioTransport,
   type BackendProcessFactory
 } from "./transports/stdio"
+import { SocketTransport } from "./transports/socket"
 
 export interface BridgeHandlers {
   onEvent: (event: ProtocolMessage) => void
@@ -21,10 +22,12 @@ export interface BridgeHandlers {
 export interface Transport {
   start(): void
   prompt(text: string, correlationId: string, sessionId?: string | null): void
-  interrupt(correlationId: string, reason?: string): void
+  interrupt(correlationId: string, reason?: string, sessionId?: string): void
   decide(toolRequestId: string, approved: boolean, correlationId: string, reason?: string): void
   switchSession(sessionId: string, correlationId: string): void
-  clear(correlationId: string): void
+  listSessions(correlationId: string): void
+  deleteSession(sessionId: string, correlationId: string): void
+  clear(correlationId: string, sessionId?: string): void
   dispose(): void
 }
 
@@ -37,6 +40,8 @@ export { resolveEndpointPath, readHostEndpoint } from "./topology"
 export class BridgeTransport implements Transport {
   private active: Transport | undefined
   private disposed = false
+  private ready = false
+  private readonly pending: Array<(transport: Transport) => void> = []
 
   constructor(
     private readonly handlers: BridgeHandlers,
@@ -49,29 +54,45 @@ export class BridgeTransport implements Transport {
 
     this.active = selectTransport(this.handlers, this.logger, {
       ...this.options,
-      onSocketUnavailable: reason => this.activateStdio(reason)
+      onSocketUnavailable: reason => this.activateStdio(reason),
+      onSocketConnected: () => {
+        this.ready = true
+        this.flushPending()
+      }
     })
     this.active.start()
+    if (!(this.active instanceof SocketTransport)) {
+      this.ready = true
+      this.flushPending()
+    }
   }
 
   prompt(text: string, correlationId: string, sessionId?: string | null): void {
-    this.active?.prompt(text, correlationId, sessionId)
+    this.send(transport => transport.prompt(text, correlationId, sessionId))
   }
 
-  interrupt(correlationId: string, reason?: string): void {
-    this.active?.interrupt(correlationId, reason)
+  interrupt(correlationId: string, reason?: string, sessionId?: string): void {
+    this.send(transport => transport.interrupt(correlationId, reason, sessionId))
   }
 
   decide(toolRequestId: string, approved: boolean, correlationId: string, reason?: string): void {
-    this.active?.decide(toolRequestId, approved, correlationId, reason)
+    this.send(transport => transport.decide(toolRequestId, approved, correlationId, reason))
   }
 
   switchSession(sessionId: string, correlationId: string): void {
-    this.active?.switchSession(sessionId, correlationId)
+    this.send(transport => transport.switchSession(sessionId, correlationId))
   }
 
-  clear(correlationId: string): void {
-    this.active?.clear(correlationId)
+  listSessions(correlationId: string): void {
+    this.send(transport => transport.listSessions(correlationId))
+  }
+
+  deleteSession(sessionId: string, correlationId: string): void {
+    this.send(transport => transport.deleteSession(sessionId, correlationId))
+  }
+
+  clear(correlationId: string, sessionId?: string): void {
+    this.send(transport => transport.clear(correlationId, sessionId))
   }
 
   dispose(): void {
@@ -80,6 +101,7 @@ export class BridgeTransport implements Transport {
 
     this.active?.dispose()
     this.active = undefined
+    this.pending.length = 0
   }
 
   private activateStdio(reason: string): void {
@@ -89,5 +111,23 @@ export class BridgeTransport implements Transport {
     const stdio = new StdioTransport(this.handlers, this.logger, this.options.stdioFactory)
     this.active = stdio
     stdio.start()
+    this.ready = true
+    this.flushPending()
+  }
+
+  private send(action: (transport: Transport) => void): void {
+    if (this.disposed) return
+    if (!this.ready || !this.active) {
+      this.pending.push(action)
+      return
+    }
+    action(this.active)
+  }
+
+  private flushPending(): void {
+    const transport = this.active
+    if (!transport || !this.ready || this.disposed) return
+
+    for (const action of this.pending.splice(0)) action(transport)
   }
 }

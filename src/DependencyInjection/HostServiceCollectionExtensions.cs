@@ -78,7 +78,7 @@ public static class HostServiceCollectionExtensions
         CliMode mode,
         ServiceSettings service)
     {
-        services.AddSingleton<AgentOrchestrator>();
+        services.AddSingleton<SessionOrchestratorRegistry>();
         services.AddSingleton<CommandRouter>();
 
         if (mode == CliMode.Serve)

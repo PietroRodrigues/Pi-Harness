@@ -25,6 +25,7 @@ interface SelectionPanelProps {
   readonly pinnedPath?: string
   readonly pinnedBrowse?: boolean
   readonly enabledIds?: readonly string[]
+  readonly empty?: string
   readonly onEscape: () => void
 }
 
@@ -48,7 +49,9 @@ export function SelectionPanel(props: SelectionPanelProps) {
     })
   })
 
-  const height = () => selectionMenuHeight(layout(), Boolean(props.pinned))
+  const height = () =>
+    selectionMenuHeight(layout(), Boolean(props.pinned)) +
+    (total() === LAYOUT.zero && props.empty ? LAYOUT.lineHeight : LAYOUT.zero)
 
   return (
     <box
@@ -118,6 +121,10 @@ export function SelectionPanel(props: SelectionPanelProps) {
             </Show>
           </>
         )}
+      </Show>
+
+      <Show when={total() === LAYOUT.zero && props.empty}>
+        <text content={props.empty} fg={COLORS.muted} />
       </Show>
 
       <For each={visible()}>

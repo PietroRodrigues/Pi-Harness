@@ -44,12 +44,17 @@ public class LocalHostServerTests
         using var reader = new StreamReader(stream, Encoding.UTF8);
         using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
 
-        var snapshot = await ReadEnvelopeAsync(reader, EventTypes.SessionSnapshot);
-        Assert.Equal("default", snapshot.Read<SessionSnapshotEvent>().Session.Id);
+        await writer.WriteLineAsync(ProtocolEnvelope.Create(
+            CommandTypes.SessionList,
+            new SessionListRequest(),
+            "lista-vazia").ToJson());
+
+        var emptyList = await ReadEnvelopeAsync(reader, EventTypes.SessionListResult);
+        Assert.Empty(emptyList.Read<SessionListResult>().Sessions);
 
         await writer.WriteLineAsync(ProtocolEnvelope.Create(
             CommandTypes.PromptSubmit,
-            new PromptSubmit("oi"),
+            new PromptSubmit("oi", "sessao-nova"),
             "corr-1").ToJson());
 
         var received = new StringBuilder();
@@ -70,6 +75,23 @@ public class LocalHostServerTests
         }
 
         Assert.Contains("Olá do teste", received.ToString(), StringComparison.Ordinal);
+        var snapshot = await ReadEnvelopeAsync(reader, EventTypes.SessionSnapshot);
+        Assert.Equal("sessao-nova", snapshot.Read<SessionSnapshotEvent>().Session.Id);
+
+        await writer.WriteLineAsync(ProtocolEnvelope.Create(
+            CommandTypes.SessionDelete,
+            new SessionDeleteRequest("sessao-nova"),
+            "delete-1").ToJson());
+
+        var deleted = await ReadEnvelopeAsync(reader, EventTypes.SessionDeleteResult);
+        Assert.Equal("sessao-nova", deleted.Read<SessionDeleteResult>().SessionId);
+
+        await writer.WriteLineAsync(ProtocolEnvelope.Create(
+            CommandTypes.SessionList,
+            new SessionListRequest(),
+            "lista-apos-exclusao").ToJson());
+        var sessionsAfterDelete = await ReadEnvelopeAsync(reader, EventTypes.SessionListResult);
+        Assert.Empty(sessionsAfterDelete.Read<SessionListResult>().Sessions);
 
         await ShutdownAsync(server, run, runTask);
         Assert.False(File.Exists(settings.EndpointPath));
@@ -187,7 +209,87 @@ public class LocalHostServerTests
         Assert.False(File.Exists(settings.EndpointPath));
     }
 
-    private static LocalHostServer CreateServer(ServiceSettings settings, string response)
+    [Fact]
+    public async Task SessionList_RetornaMetadados()
+    {
+        using var temp = new TempWorkspace();
+        var settings = Settings(temp);
+        var repository = new InMemorySessionRepository();
+        var metadata = SessionMetadata.Create(
+            "sessao-1",
+            "stub",
+            PiConstants.Defaults.AgentName,
+            settings.Workspace,
+            PiConstants.Protocol.UnknownBranch).Touch(3);
+        await repository.AppendAsync(
+            "sessao-1",
+            SessionMessage.Create("user", "oi"),
+            metadata);
+
+        var server = CreateServer(settings, "ok", repository);
+        await server.StartAsync();
+
+        using var run = new CancellationTokenSource();
+        var runTask = server.RunAsync(run.Token);
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, server.Port);
+        using var stream = client.GetStream();
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
+
+        await writer.WriteLineAsync(ProtocolEnvelope.Create(
+            CommandTypes.SessionList,
+            new SessionListRequest(),
+            "lista-1").ToJson());
+
+        var envelope = await ReadEnvelopeAsync(reader, EventTypes.SessionListResult);
+        var result = envelope.Read<SessionListResult>();
+
+        Assert.Equal("lista-1", envelope.CorrelationId);
+        var item = Assert.Single(result.Sessions);
+        Assert.Equal("sessao-1", item.Id);
+        Assert.Equal(3, item.MessageCount);
+
+        await ShutdownAsync(server, run, runTask);
+    }
+
+    [Fact]
+    public async Task SessionList_ComFalha_ProduzErrorEventDeSessao()
+    {
+        using var temp = new TempWorkspace();
+        var settings = Settings(temp);
+        var repository = new InMemorySessionRepository { FailList = true };
+        var server = CreateServer(settings, "ok", repository);
+        await server.StartAsync();
+
+        using var run = new CancellationTokenSource();
+        var runTask = server.RunAsync(run.Token);
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, server.Port);
+        using var stream = client.GetStream();
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        using var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
+
+        await writer.WriteLineAsync(ProtocolEnvelope.Create(
+            CommandTypes.SessionList,
+            new SessionListRequest(),
+            "lista-2").ToJson());
+
+        var envelope = await ReadEnvelopeAsync(reader, EventTypes.ErrorEvent);
+        var error = envelope.Read<ErrorInfo>();
+
+        Assert.Equal("lista-2", envelope.CorrelationId);
+        Assert.Equal(ErrorCodes.SessionFailure, error.Code);
+
+        await ShutdownAsync(server, run, runTask);
+    }
+
+    private static LocalHostServer CreateServer(
+        ServiceSettings settings,
+        string response,
+        InMemorySessionRepository? repository = null)
     {
         var sink = new ClientEventSink(NullLogger<ClientEventSink>.Instance);
         var agentSettings = new AgentSettings("prompt de teste", PiConstants.Defaults.ContextWindowTokens, 20);
@@ -198,22 +300,28 @@ public class LocalHostServerTests
             sink,
             decisionTimeoutSeconds: PiConstants.Timeouts.MinimumSeconds,
             executionTimeoutSeconds: PiConstants.Timeouts.MinimumSeconds);
-        var repository = new InMemorySessionRepository();
-        var orchestrator = new AgentOrchestrator(
+        repository ??= new InMemorySessionRepository();
+        var template = SessionSnapshot.Create(
+            "template",
+            "stub",
+            PiConstants.Defaults.AgentName,
+            settings.Workspace,
+            PiConstants.Protocol.UnknownBranch);
+        var agents = new SessionOrchestratorRegistry(
             new StubProvider(response),
             budget,
             tools,
             repository,
             sink,
             agentSettings,
-            SessionSnapshot.Create(
-                "default",
-                "stub",
-                PiConstants.Defaults.AgentName,
-                settings.Workspace,
-                PiConstants.Protocol.UnknownBranch));
-        var router = new CommandRouter(orchestrator, tools, sink, NullLogger<CommandRouter>.Instance);
-        var session = new ClientSession(sink, router, orchestrator, NullLogger<ClientSession>.Instance);
+            template);
+        var router = new CommandRouter(
+            agents,
+            tools,
+            repository,
+            sink,
+            NullLogger<CommandRouter>.Instance);
+        var session = new ClientSession(sink, router, NullLogger<ClientSession>.Instance);
 
         return new LocalHostServer(settings, session.RunAsync, NullLogger<LocalHostServer>.Instance);
     }
@@ -294,6 +402,8 @@ public class LocalHostServerTests
         private readonly Dictionary<string, SessionSnapshot> _items = new(StringComparer.Ordinal);
         private readonly Dictionary<string, SessionMetadata> _metadata = new(StringComparer.Ordinal);
 
+        public bool FailList { get; init; }
+
         public Task<SessionSnapshot?> GetAsync(string id, CancellationToken cancellationToken = default) =>
             Task.FromResult(_items.TryGetValue(id, out var snapshot) ? snapshot : null);
 
@@ -325,12 +435,26 @@ public class LocalHostServerTests
         public Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<string>>(_items.Keys.ToList());
 
-        public Task<IReadOnlyList<SessionMetadata>> ListWithMetadataAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<SessionMetadata>>(_metadata.Values.ToList());
+        public Task<IReadOnlyList<SessionMetadata>> ListWithMetadataAsync(CancellationToken cancellationToken = default)
+        {
+            if (FailList)
+            {
+                throw new InvalidOperationException(PiConstants.Messages.LogSessionListFailure);
+            }
+
+            return Task.FromResult<IReadOnlyList<SessionMetadata>>(_metadata.Values.ToList());
+        }
 
         public Task UpdateMetadataAsync(SessionMetadata metadata, CancellationToken cancellationToken = default)
         {
             _metadata[metadata.Id] = metadata;
+            return Task.CompletedTask;
+        }
+
+        public Task DeleteAsync(string id, CancellationToken cancellationToken = default)
+        {
+            _items.Remove(id);
+            _metadata.Remove(id);
             return Task.CompletedTask;
         }
     }

@@ -21,7 +21,6 @@ public sealed class AgentRuntimeSettings
     public int ContextWindowTokens { get; set; } = PiConstants.Defaults.ContextWindowTokens;
     public int MaxHistoryMessages { get; set; } = PiConstants.Defaults.MaxHistoryMessages;
     public string AgentName { get; set; } = PiConstants.Defaults.AgentName;
-    public string SessionId { get; set; } = PiConstants.Defaults.SessionId;
 }
 
 public sealed class ToolSettings

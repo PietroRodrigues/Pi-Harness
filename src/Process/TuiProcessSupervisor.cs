@@ -1,6 +1,7 @@
 // Inicia o serviço local (--serve) e depois a TUI Bun conectada pelo endpoint.
 // O serviço acompanha o launcher: EOF no stdin pede o encerramento gracioso e
 // KillTree cobre falhas; o endpoint só é removido por quem o criou.
+using System.ComponentModel;
 using System.Diagnostics;
 using Pi.Contracts.Constants;
 using Pi.Harness.Server;
@@ -68,6 +69,15 @@ public sealed class TuiProcessSupervisor
 
     public async Task<int> RunAsync(CancellationToken cancellationToken = default)
     {
+        if (!Directory.Exists(Workspace))
+        {
+            await Console.Error.WriteLineAsync(string.Format(
+                PiConstants.Messages.WorkspaceNotFoundTemplate,
+                PiConstants.Protocol.HostLogPrefix,
+                Workspace));
+            return 1;
+        }
+
         var packageJson = Path.Combine(_tuiDirectory, PiConstants.Paths.PackageJsonFileName);
         if (!File.Exists(packageJson))
         {
@@ -91,7 +101,7 @@ public sealed class TuiProcessSupervisor
         if (!Directory.Exists(Path.Combine(_tuiDirectory, PiConstants.Paths.NodeModulesFolderName)))
         {
             var installCode = await ExecuteAsync(
-                PiConstants.ProcessNames.Bun,
+                ResolveBunExecutable(),
                 _tuiDirectory,
                 cancellationToken,
                 PiConstants.Commands.BunInstall,
@@ -208,6 +218,14 @@ public sealed class TuiProcessSupervisor
         {
             // Ctrl+C antes da TUI: o finally encerra o serviço e devolve 0.
         }
+        catch (Exception ex) when (ex is Win32Exception or FileNotFoundException or DirectoryNotFoundException)
+        {
+            await Console.Error.WriteLineAsync(string.Format(
+                PiConstants.Messages.TuiRuntimeUnavailableTemplate,
+                PiConstants.Protocol.HostLogPrefix,
+                ex.Message));
+            return 1;
+        }
         finally
         {
             if (tui is not null)
@@ -305,7 +323,7 @@ public sealed class TuiProcessSupervisor
         arguments.Add(PiConstants.Commands.BunRun);
         arguments.Add(PiConstants.Paths.TuiEntryPoint);
 
-        var startInfo = new ProcessStartInfo(PiConstants.ProcessNames.Bun)
+        var startInfo = new ProcessStartInfo(ResolveBunExecutable())
         {
             WorkingDirectory = _tuiDirectory,
             UseShellExecute = false
@@ -359,6 +377,34 @@ public sealed class TuiProcessSupervisor
         startInfo.ArgumentList.Add(Path.Combine(
             AppContext.BaseDirectory,
             PiConstants.Paths.HarnessDllFileName));
+    }
+
+    private static string ResolveBunExecutable()
+    {
+        var installation = Environment.GetEnvironmentVariable(PiConstants.Env.BunInstall);
+        if (!string.IsNullOrWhiteSpace(installation))
+        {
+            var candidate = Path.Combine(installation, "bin", "bun.exe");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            var candidate = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                ".bun",
+                "bin",
+                "bun.exe");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return PiConstants.ProcessNames.Bun;
     }
 
     private static async Task<HostEndpointInfo?> WaitForEndpointAsync(

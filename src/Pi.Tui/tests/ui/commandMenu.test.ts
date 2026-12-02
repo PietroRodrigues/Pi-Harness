@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test"
+import { COMMANDS } from "../../src/constants"
 import type { CommandMenuState } from "../../src/ui/commandMenuState"
 import {
   initialCommandMenuState,
@@ -12,16 +13,21 @@ function open(query = "", base: CommandMenuState = initialCommandMenuState): Com
   return reduceCommandMenu(base, { kind: "type", value: query })
 }
 
+function select(state: CommandMenuState, command: string): CommandMenuState {
+  const target = visibleItems(state).findIndex(entry => entry.id === command)
+  if (target < 0) throw new Error(`Comando não encontrado: ${command}`)
+
+  let current = state
+  while (current.index !== target) {
+    current = reduceCommandMenu(current, { kind: "down" })
+  }
+  return reduceCommandMenu(current, { kind: "enter" })
+}
+
 function descend(state: CommandMenuState, commands: readonly string[]): CommandMenuState {
   let current = state
   for (const command of commands) {
-    const target = visibleItems(current).findIndex(entry => entry.id === command)
-    if (target < 0) throw new Error(`Comando não encontrado: ${command}`)
-
-    while (current.index !== target) {
-      current = reduceCommandMenu(current, { kind: "down" })
-    }
-    current = reduceCommandMenu(current, { kind: "enter" })
+    current = select(current, command)
   }
   return current
 }
@@ -144,7 +150,7 @@ describe('menu de comandos "/"', () => {
   it("mostra rótulos curtos e o caminho atual no cabeçalho dos submenus", () => {
     const expected: Record<string, readonly string[]> = {
       "/agents": ["list", "behavior"],
-      "/session": ["list", "new", "clear", "summarize"],
+      "/session": ["open", "new", "close", "copy", "clear", "summarize"],
       "/system": ["appearance", "settings", "health"],
       "/system/settings": ["current", "tools"],
       "/system/settings/tools": ["list", "safety"]
@@ -177,6 +183,36 @@ describe('menu de comandos "/"', () => {
       "/session",
       "/system"
     ])
+  })
+
+  it("entrega as ações de sessão ao controlador e fecha o menu", () => {
+    const expected = [
+      ["/session/open", COMMANDS.sessionActions.open],
+      ["/session/new", COMMANDS.sessionActions.new],
+      ["/session/close", COMMANDS.sessionActions.close],
+      ["/session/copy", COMMANDS.sessionActions.copy],
+      ["/session/clear", COMMANDS.sessionActions.clear]
+    ] as const
+    const parent = descend(open(), ["/session"])
+
+    for (const [command, action] of expected) {
+      const state = select(parent, command)
+
+      expect(state.open).toBe(false)
+      expect(state.pendingSessionAction).toBe(action)
+    }
+  })
+
+  it("mantém o resumo como painel visual, sem ação de sessão", () => {
+    const state = descend(open(), ["/session", "/session/summarize"])
+
+    expect(state.path).toEqual(["session", "summarize"])
+    expect(state.open).toBe(true)
+    expect(state.pendingSessionAction).toBeUndefined()
+
+    const closed = reduceCommandMenu(state, { kind: "enter" })
+    expect(closed.open).toBe(false)
+    expect(closed.pendingSessionAction).toBeUndefined()
   })
 
   it("alterna ferramentas individualmente e preserva o estado na sessão", () => {

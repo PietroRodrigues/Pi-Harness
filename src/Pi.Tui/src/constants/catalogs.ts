@@ -67,7 +67,6 @@ export const PROVIDERS = {
     agents: "Agentes",
     behaviors: "Comportamento",
     tools: "Ferramentas",
-    sessions: "Sessões",
     appearances: "Aparência",
     localAdd: "No PC"
   },
@@ -106,11 +105,6 @@ export const PROVIDERS = {
       { id: "edit_file", label: "edit_file", detail: "escrita" },
       { id: "search_code", label: "search_code", detail: "busca" },
       { id: "execute_shell", label: "execute_shell", detail: "desativada" }
-    ],
-    sessions: [
-      { id: "atual", label: "Atual", detail: "em uso" },
-      { id: "anterior", label: "Anterior", detail: "visual" },
-      { id: "arquivada", label: "Arquivada", detail: "visual" }
     ],
     appearances: [
       { id: "ambar", label: "Âmbar", detail: "padrão" },

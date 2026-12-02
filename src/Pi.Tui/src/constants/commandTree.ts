@@ -1,6 +1,6 @@
 // Árvore visual do menu "/" da TUI.
 // Origem: menu de comandos exibido no terminal
-// Finalidade: navegação local; nenhum comando é enviado ao host.
+// Finalidade: navegação local; ações reais são despachadas pelo controlador.
 export const COMMAND_TREE = [
     {
       segment: "providers",
@@ -117,25 +117,39 @@ export const COMMAND_TREE = [
       kind: "group",
       children: [
         {
-          segment: "list",
-          command: "/session/list",
-          description: "Ver sessões",
-          kind: "selection",
-          source: "sessions"
+          segment: "open",
+          command: "/session/open",
+          description: "Abrir sessão por ID",
+          kind: "action",
+          action: "open"
         },
         {
           segment: "new",
           command: "/session/new",
-          description: "Nova sessão (visual)",
-          kind: "info",
-          source: "sessionNew"
+          description: "Nova sessão em outra aba",
+          kind: "action",
+          action: "new"
+        },
+        {
+          segment: "close",
+          command: "/session/close",
+          description: "Fechar a aba atual",
+          kind: "action",
+          action: "close"
+        },
+        {
+          segment: "copy",
+          command: "/session/copy",
+          description: "Copiar o ID da aba atual",
+          kind: "action",
+          action: "copy"
         },
         {
           segment: "clear",
           command: "/session/clear",
-          description: "Limpar sessão (visual)",
-          kind: "info",
-          source: "sessionClear"
+          description: "Limpar a conversa atual",
+          kind: "action",
+          action: "clear"
         },
         {
           segment: "summarize",

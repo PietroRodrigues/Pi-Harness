@@ -17,15 +17,12 @@ export type CatalogSource =
   | typeof COMMANDS.catalogKinds.agents
   | typeof COMMANDS.catalogKinds.behaviors
   | typeof COMMANDS.catalogKinds.tools
-  | typeof COMMANDS.catalogKinds.sessions
   | typeof COMMANDS.catalogKinds.appearances
 
 export type InfoSource =
   | typeof COMMANDS.catalogKinds.providerStatus
   | typeof COMMANDS.catalogKinds.localScan
   | typeof COMMANDS.catalogKinds.toolSafety
-  | typeof COMMANDS.catalogKinds.sessionNew
-  | typeof COMMANDS.catalogKinds.sessionClear
   | typeof COMMANDS.catalogKinds.sessionSummarize
   | typeof COMMANDS.catalogKinds.systemSettings
   | typeof COMMANDS.catalogKinds.systemHealth
@@ -189,10 +186,6 @@ const CATALOGS: Record<CatalogSource, readonly CatalogItem[]> = {
     ...item,
     group: PROVIDER_DATA.groups.tools
   })),
-  sessions: PROVIDER_DATA.catalog.sessions.map(item => ({
-    ...item,
-    group: PROVIDER_DATA.groups.sessions
-  })),
   appearances: PROVIDER_DATA.catalog.appearances.map(item => ({
     ...item,
     group: PROVIDER_DATA.groups.appearances
@@ -212,8 +205,6 @@ export const INFO_PANELS: Record<InfoSource, readonly SettingInfo[]> = {
     { label: TEXT.menuInfo.sandbox, detail: TEXT.menuInfo.sandboxDetail },
     { label: TEXT.menuInfo.approval, detail: TEXT.menuInfo.approvalDetail }
   ],
-  sessionNew: [{ label: TEXT.menuInfo.newSession, detail: TEXT.menuInfo.demoOnly }],
-  sessionClear: [{ label: TEXT.menuInfo.clearSession, detail: TEXT.menuInfo.demoOnly }],
   sessionSummarize: [{ label: TEXT.menuInfo.summarizeSession, detail: TEXT.menuInfo.demoOnly }],
   systemSettings: [
     {

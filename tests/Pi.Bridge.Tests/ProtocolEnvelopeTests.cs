@@ -1,5 +1,6 @@
 // Envelope v1: roundtip, validação e leitura tipada do payload.
 using System.Text.Json;
+using Pi.Contracts.Models;
 using Pi.Contracts.Protocol;
 using Xunit;
 
@@ -53,5 +54,28 @@ public class ProtocolEnvelopeTests
 
         Assert.True(DateTimeOffset.TryParse(envelope.Timestamp, out _));
         Assert.EndsWith("Z", envelope.Timestamp);
+    }
+
+    [Fact]
+    public void SessionListResult_RoundtripPreservaMetadados()
+    {
+        var metadata = new SessionMetadata(
+            "s1",
+            "modelo",
+            "geral",
+            "C:/temp",
+            "main",
+            "2026-01-01T00:00:00Z",
+            "2026-01-02T00:00:00Z",
+            7);
+        var envelope = ProtocolEnvelope.Create(
+            EventTypes.SessionListResult,
+            new SessionListResult([metadata]),
+            "corr-list");
+
+        var parsed = ProtocolEnvelope.Parse(envelope.ToJson()).Read<SessionListResult>();
+
+        var item = Assert.Single(parsed.Sessions);
+        Assert.Equal(metadata, item);
     }
 }

@@ -33,7 +33,7 @@ public static class HostConfigurationLoader
         var sandbox = new WorkspaceSandboxPolicy(workspace, tools.AllowedFolders, tools.AllowShell);
 
         var initialSession = SessionSnapshot.Create(
-            agent.SessionId,
+            Guid.NewGuid().ToString(PiConstants.Formats.GuidN),
             ollama.Model,
             agent.AgentName,
             workspace,

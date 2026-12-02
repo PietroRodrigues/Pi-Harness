@@ -1,5 +1,5 @@
-// Árvore de comandos "/" em linguagem simples. Nenhum comando é enviado ao host:
-// a navegação aqui é apenas a topologia visual da TUI.
+// Árvore de comandos "/" em linguagem simples. A navegação é local; folhas de
+// ação apenas identificam o que o App deve executar no controlador/host.
 import { COMMANDS, GLYPHS, LAYOUT, LIMITS, TEXT } from "../constants"
 import {
   MODEL_PROVIDERS,
@@ -12,7 +12,11 @@ export type CommandNodeKind =
   | typeof COMMANDS.nodeKinds.selection
   | typeof COMMANDS.nodeKinds.connect
   | typeof COMMANDS.nodeKinds.localAdd
+  | typeof COMMANDS.nodeKinds.action
   | typeof COMMANDS.nodeKinds.info
+
+export type SessionActionKind =
+  (typeof COMMANDS.sessionActions)[keyof typeof COMMANDS.sessionActions]
 
 export interface CommandNode {
   readonly segment: string
@@ -20,6 +24,7 @@ export interface CommandNode {
   readonly description: string
   readonly kind: CommandNodeKind
   readonly source?: CatalogSource | InfoSource
+  readonly action?: SessionActionKind
   readonly children?: readonly CommandNode[]
   readonly dynamic?: typeof COMMANDS.catalogKinds.modelProviders
 }

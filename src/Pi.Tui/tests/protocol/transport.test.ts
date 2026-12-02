@@ -178,9 +178,87 @@ describe("transporte stdio", () => {
       else process.env.PI_BACKEND_DLL = previous
     }
   })
+
+  it("envia session_list sem payload", () => {
+    const previous = process.env.PI_BACKEND_DLL
+    process.env.PI_BACKEND_DLL = join(import.meta.dir, "..", "..", "package.json")
+
+    try {
+      const child = new FakeChild()
+      const transport = makeStdio(child, [])
+      transport.start()
+      transport.listSessions("lista-1")
+
+      const sent = JSON.parse(child.stdin.writes[0])
+      expect(sent.type).toBe("session_list")
+      expect(sent.correlationId).toBe("lista-1")
+      expect(sent.payload).toEqual({})
+    } finally {
+      if (previous === undefined) delete process.env.PI_BACKEND_DLL
+      else process.env.PI_BACKEND_DLL = previous
+    }
+  })
+
+  it("envia session_delete com o ID da sessão", () => {
+    const previous = process.env.PI_BACKEND_DLL
+    process.env.PI_BACKEND_DLL = join(import.meta.dir, "..", "..", "package.json")
+
+    try {
+      const child = new FakeChild()
+      const transport = makeStdio(child, [])
+      transport.start()
+      transport.deleteSession("s1", "delete-1")
+
+      const sent = JSON.parse(child.stdin.writes[0])
+      expect(sent.type).toBe("session_delete")
+      expect(sent.correlationId).toBe("delete-1")
+      expect(sent.payload).toEqual({ sessionId: "s1" })
+    } finally {
+      if (previous === undefined) delete process.env.PI_BACKEND_DLL
+      else process.env.PI_BACKEND_DLL = previous
+    }
+  })
 })
 
 describe("transporte socket", () => {
+  it("enfileira o session_list inicial até o socket conectar", async () => {
+    const received: string[] = []
+    const server = createServer(socket => {
+      socket.setEncoding(PROTOCOL.io.encoding)
+      let buffer = ""
+      socket.on(PROTOCOL.io.data, (chunk: string) => {
+        buffer += chunk
+        while (true) {
+          const newline = buffer.indexOf("\n")
+          if (newline < 0) break
+          received.push(buffer.slice(0, newline))
+          buffer = buffer.slice(newline + 1)
+        }
+      })
+    })
+
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve))
+    const port = (server.address() as AddressInfo).port
+    const transport = new BridgeTransport(
+      { onEvent: () => {}, onExit: () => {} },
+      logger,
+      { endpointPath: writeEndpointFile(port) }
+    )
+
+    try {
+      transport.start()
+      transport.listSessions("startup-list")
+      await waitFor(() => received.length === 1)
+
+      const command = JSON.parse(received[0])
+      expect(command.type).toBe(PROTOCOL.commandTypes.sessionList)
+      expect(command.correlationId).toBe("startup-list")
+    } finally {
+      transport.dispose()
+      await new Promise<void>(resolve => server.close(() => resolve()))
+    }
+  })
+
   it("troca NDJSON pelo endpoint e envia comandos", async () => {
     const received: string[] = []
     let connected: () => void = () => {}

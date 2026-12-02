@@ -27,6 +27,7 @@ public static partial class PiConstants
     public static class Messages
     {
         public const string EmptyPrompt = "Prompt vazio.";
+        public const string SessionDeleting = "A sessão está sendo excluída.";
         public const string NoModelResponse = "Sem resposta do modelo.";
         public const string ToolIterationLimitTemplate = "Limite de {0} iterações de ferramentas atingido.";
         public const string UnknownToolTemplate = "Ferramenta desconhecida: {0}";
@@ -95,6 +96,10 @@ public static partial class PiConstants
         public const string TuiPackageNotFoundTemplate = "{0}ERRO: {1} não encontrado.";
         public const string TuiSkippedTemplate = "{0}{1}={2}: ambiente validado; TUI não iniciada.";
         public const string TuiInstallFailedTemplate = "{0}{1} {2} falhou (código {3}).";
+        public const string TuiRuntimeUnavailableTemplate =
+            "{0}ERRO: não foi possível executar o Bun: {1}. Instale ou repare o Bun e confirme com `bun --version`.";
+        public const string WorkspaceNotFoundTemplate =
+            "{0}ERRO: PI_WORKSPACE não existe ou não é uma pasta: {1}.";
         public const string TuiStartedTemplate = "{0}TUI iniciada (pid {1}); Ctrl+C encerra os processos.";
         public const string TuiStoppingTemplate = "{0}encerrando a árvore de processos...";
         public const string TuiBackendDiedTemplate = "{0}backend encerrou antes da TUI; encerrando a árvore...";
@@ -144,6 +149,7 @@ public static partial class PiConstants
         public const string LogBridgeReadFailure = "Falha ao ler stdin da ponte";
         public const string LogNdjsonLineTooLong = "Linha NDJSON acima do limite de bytes";
         public const string LogDispatchFailure = "Falha ao despachar {Type}";
+        public const string LogSessionListFailure = "Falha ao listar sessões";
         public const string LogDispatcherShutdownTimeout =
             "Turnos pendentes não terminaram dentro do prazo de encerramento";
         public const string LogServiceStarted = "Serviço local ouvindo em {Host}:{Port} (endpoint {Endpoint})";

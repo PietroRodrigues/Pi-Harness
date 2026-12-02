@@ -5,6 +5,7 @@ import {
   type ContextUsagePayload,
   type ErrorPayload,
   type EventEnvelope,
+  type SessionMetadataPayload,
   type SessionSnapshotPayload,
   type ToolRequestPayload,
   type ToolResultPayload
@@ -40,6 +41,8 @@ export interface SessionState {
   cancelled: string[]
   pendingToolRequest?: ToolRequestPayload
   awaitingSnapshot: boolean
+  expectedSessionId?: string
+  sessions: SessionMetadataPayload[]
 }
 
 export type SessionAction =
@@ -52,6 +55,11 @@ export type SessionAction =
   | { kind: typeof COMMANDS.actionKinds.cancel; correlationId?: string }
   | { kind: typeof COMMANDS.actionKinds.decision; toolRequestId: string }
   | { kind: typeof COMMANDS.actionKinds.clear }
+  | {
+      kind: typeof COMMANDS.actionKinds.sessionSwitch
+      correlationId: string
+      sessionId: string
+    }
   | { kind: typeof COMMANDS.actionKinds.status; status: string }
   | { kind: typeof COMMANDS.actionKinds.jump; jump: boolean }
   | {
@@ -74,7 +82,8 @@ export const initialSessionState: SessionState = {
   jump: false,
   awaitingDone: [],
   cancelled: [],
-  awaitingSnapshot: true
+  awaitingSnapshot: true,
+  sessions: []
 }
 
 const newId = (prefix: string) => [prefix, crypto.randomUUID()].join(TEXT.ids.separator)
@@ -172,6 +181,13 @@ function reduceEvent(state: SessionState, event: EventEnvelope): SessionState {
   switch (event.type) {
     case PROTOCOL.eventTypes.sessionSnapshot: {
       const snapshot = event.payload.session
+
+      // Durante uma troca, o turno antigo ainda pode publicar um snapshot antes
+      // do novo. Só o ID esperado pode substituir a conversa ativa.
+      if (state.expectedSessionId !== undefined && snapshot.id !== state.expectedSessionId) {
+        return state
+      }
+
       const messages =
         state.awaitingSnapshot || state.messages.length === 0
           ? fromSnapshot(snapshot)
@@ -194,11 +210,21 @@ function reduceEvent(state: SessionState, event: EventEnvelope): SessionState {
     }
 
     case PROTOCOL.eventTypes.contextMetrics:
+      if (
+        correlationId.length > LIMITS.zero &&
+        !state.awaitingDone.includes(correlationId) &&
+        state.status !== STATUSES.loadingSession
+      ) {
+        return state
+      }
       return { ...state, context: event.payload }
 
     case PROTOCOL.eventTypes.streamDelta:
       if (event.payload.final) {
-        return finish(state, correlationId)
+        // Um final atrasado de turno cancelado/trocado não pode abrir bolha nova.
+        return state.awaitingDone.includes(correlationId)
+          ? finish(state, correlationId)
+          : state
       }
 
       if (state.activeCorrelationId !== correlationId) return state
@@ -213,6 +239,8 @@ function reduceEvent(state: SessionState, event: EventEnvelope): SessionState {
       }
 
     case PROTOCOL.eventTypes.toolRequest: {
+      if (!state.awaitingDone.includes(correlationId)) return state
+
       const request: ToolRequestPayload = event.payload
       const withActivity = appendActivity(
         state,
@@ -232,6 +260,8 @@ function reduceEvent(state: SessionState, event: EventEnvelope): SessionState {
     }
 
     case PROTOCOL.eventTypes.toolResult: {
+      if (!state.awaitingDone.includes(correlationId)) return state
+
       const result: ToolResultPayload = event.payload
       const withActivity = appendActivity(
         state,
@@ -253,6 +283,16 @@ function reduceEvent(state: SessionState, event: EventEnvelope): SessionState {
           : [STATUSES.tool, result.name, STATUSES.toolFailed].join(GLYPHS.space)
       }
     }
+
+    case PROTOCOL.eventTypes.sessionListResult:
+      return {
+        ...state,
+        sessions: [...event.payload.sessions],
+        status:
+          state.status === STATUSES.connecting || state.status === STATUSES.loadingSession
+            ? STATUSES.ready
+            : state.status
+      }
 
     case PROTOCOL.eventTypes.errorEvent: {
       const error: ErrorPayload = event.payload
@@ -347,8 +387,19 @@ export function reduceSession(state: SessionState, action: SessionAction): Sessi
         messages: [],
         awaitingSnapshot: false,
         session: state.session,
+        expectedSessionId: state.expectedSessionId,
+        sessions: state.sessions,
         context: { ...state.context, used: LIMITS.zero, percent: LIMITS.zero },
         status: STATUSES.contextCleared
+      }
+
+    case COMMANDS.actionKinds.sessionSwitch:
+      return {
+        ...initialSessionState,
+        sessions: state.sessions,
+        session: { ...state.session, session: action.sessionId },
+        expectedSessionId: action.sessionId,
+        status: STATUSES.loadingSession
       }
 
     case COMMANDS.actionKinds.status:

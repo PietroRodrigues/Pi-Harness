@@ -22,4 +22,7 @@ public interface ISessionRepository
 
     /// <summary>Lista metadados das sessões existentes.</summary>
     Task<IReadOnlyList<SessionMetadata>> ListWithMetadataAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Exclui permanentemente a sessão, incluindo formatos estruturado e legado.</summary>
+    Task DeleteAsync(string id, CancellationToken cancellationToken = default);
 }

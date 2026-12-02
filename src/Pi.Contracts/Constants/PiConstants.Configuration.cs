@@ -20,7 +20,6 @@ public static partial class PiConstants
         public const int ContextWindowTokens = Limits.ContextWindowTokens;
         public const int MaxHistoryMessages = Limits.HistoryMessages;
         public const string AgentName = "geral";
-        public const string SessionId = "default";
         public const int MaxResults = Limits.MaxResults;
         public const int SearchTimeoutSeconds = Timeouts.SearchSeconds;
         public const int MaxReadBytes = Limits.MaxReadBytes;
@@ -127,6 +126,7 @@ public static partial class PiConstants
         public const string PiHostPort = "PI_HOST_PORT";
         public const string PiServiceStdinShutdown = "PI_SERVICE_STDIN_SHUTDOWN";
         public const string PiSkipTui = "PI_SKIP_TUI";
+        public const string BunInstall = "BUN_INSTALL";
         public const string PiTuiInspect = "PI_TUI_INSPECT";
         public const string PiHostLog = "PI_HOST_LOG";
         public const char CommentPrefix = '#';

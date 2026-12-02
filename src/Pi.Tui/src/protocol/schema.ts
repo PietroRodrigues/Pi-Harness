@@ -8,7 +8,9 @@ export const COMMAND_TYPES = {
   interruptTurn: "interrupt_turn",
   toolDecision: "tool_decision",
   sessionSwitch: "session_switch",
-  sessionClear: "session_clear"
+  sessionClear: "session_clear",
+  sessionList: "session_list",
+  sessionDelete: "session_delete"
 } as const
 
 export const EVENT_TYPES = {
@@ -17,7 +19,9 @@ export const EVENT_TYPES = {
   toolRequest: "tool_request",
   toolResult: "tool_result",
   contextMetrics: "context_metrics",
-  errorEvent: "error_event"
+  errorEvent: "error_event",
+  sessionListResult: "session_list_result",
+  sessionDeleteResult: "session_delete_result"
 } as const
 
 export const ERROR_CODES = {
@@ -51,6 +55,7 @@ export interface PromptSubmitPayload {
 
 export interface InterruptTurnPayload {
   reason?: string | null
+  sessionId?: string | null
 }
 
 export interface ToolDecisionPayload {
@@ -65,6 +70,27 @@ export interface SessionSwitchPayload {
 
 export interface SessionClearPayload {
   clearHistory?: boolean
+  sessionId?: string | null
+}
+
+export interface SessionDeletePayload {
+  sessionId: string
+}
+
+export interface SessionMetadataPayload {
+  id: string
+  model: string
+  agent: string
+  cwd: string
+  branch: string
+  createdAt: string
+  updatedAt: string
+  messageCount: number
+  title?: string
+}
+
+export interface SessionListResultPayload {
+  sessions: SessionMetadataPayload[]
 }
 
 export interface ContextUsagePayload {
@@ -125,6 +151,8 @@ export type CommandEnvelope =
   | Envelope<"tool_decision", ToolDecisionPayload>
   | Envelope<"session_switch", SessionSwitchPayload>
   | Envelope<"session_clear", SessionClearPayload>
+  | Envelope<"session_list", Record<string, never>>
+  | Envelope<"session_delete", SessionDeletePayload>
 
 export type EventEnvelope =
   | Envelope<"session_snapshot", SessionSnapshotEventPayload>
@@ -133,6 +161,8 @@ export type EventEnvelope =
   | Envelope<"tool_result", ToolResultPayload>
   | Envelope<"context_metrics", ContextUsagePayload>
   | Envelope<"error_event", ErrorPayload>
+  | Envelope<"session_list_result", SessionListResultPayload>
+  | Envelope<"session_delete_result", SessionDeletePayload>
 
 export type ProtocolMessage = CommandEnvelope | EventEnvelope
 

@@ -13,8 +13,18 @@ public sealed record SessionMetadata(
     string Branch,
     string CreatedAt,
     string UpdatedAt,
-    [property: JsonPropertyName("messageCount")] int MessageCount = 0)
+    [property: JsonPropertyName("messageCount")] int MessageCount = 0,
+    [property: JsonPropertyName("title")] string Title = "")
 {
+    public static string TitleFromMessages(IReadOnlyList<SessionMessage> messages)
+    {
+        var text = messages.FirstOrDefault(message => message.Role == PiConstants.Roles.User)?.Text;
+        var title = text is null
+            ? string.Empty
+            : string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return title[..Math.Min(title.Length, PiConstants.Limits.SessionTitleCharacters)];
+    }
+
     public static SessionMetadata Create(
         string id,
         string model,

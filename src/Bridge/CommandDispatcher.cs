@@ -77,17 +77,19 @@ public sealed class CommandDispatcher(
 
 /// <summary>Decodifica um envelope NDJSON e executa o comando correspondente.</summary>
 public sealed class CommandRouter(
-    AgentOrchestrator orchestrator,
+    SessionOrchestratorRegistry agents,
     ToolExecutionCoordinator tools,
+    ISessionRepository sessions,
     IEventSink sink,
     ILogger<CommandRouter> logger)
 {
     private readonly ConcurrentDictionary<string, Task> _running = new(StringComparer.Ordinal);
+    private string? _selectedSessionId;
 
     /// <summary>Interrompe o turno ativo e aguarda os turnos pendentes com prazo.</summary>
     public async Task DrainAsync()
     {
-        await orchestrator.InterruptAsync(PiConstants.Protocol.ShutdownReason, CancellationToken.None);
+        await agents.InterruptAsync(null, PiConstants.Protocol.ShutdownReason, CancellationToken.None);
 
         var pending = _running.Values.ToArray();
         if (pending.Length == 0)
@@ -134,8 +136,17 @@ public sealed class CommandRouter(
                 case CommandTypes.PromptSubmit:
                 {
                     var command = envelope.Read<PromptSubmit>();
+                    var sessionId = string.IsNullOrWhiteSpace(command.SessionId)
+                        ? Guid.NewGuid().ToString(PiConstants.Formats.GuidN)
+                        : command.SessionId;
+                    _selectedSessionId = sessionId;
+                    var agent = await agents.GetAsync(sessionId, cancellationToken);
                     // O orquestrador valida o texto e emite error_event + final.
-                    var task = orchestrator.RunTurnAsync(command.Text, correlationId, cancellationToken);
+                    var task = agent.RunTurnAsync(
+                        command.Text,
+                        correlationId,
+                        sessionId,
+                        cancellationToken);
                     _running[correlationId] = task;
                     _ = task.ContinueWith(
                         completed => _running.TryRemove(correlationId, out _),
@@ -146,8 +157,11 @@ public sealed class CommandRouter(
                 }
 
                 case CommandTypes.InterruptTurn:
-                    await orchestrator.InterruptAsync(envelope.Read<InterruptTurn>().Reason, cancellationToken);
+                {
+                    var command = envelope.Read<InterruptTurn>();
+                    await agents.InterruptAsync(command.SessionId, command.Reason, cancellationToken);
                     return;
+                }
 
                 case CommandTypes.ToolDecision:
                 {
@@ -159,13 +173,44 @@ public sealed class CommandRouter(
                 case CommandTypes.SessionSwitch:
                 {
                     var command = envelope.Read<SessionSwitch>();
-                    await orchestrator.SwitchSessionAsync(command.SessionId, correlationId, cancellationToken);
+                    _selectedSessionId = command.SessionId;
+                    var agent = await agents.GetAsync(command.SessionId, cancellationToken);
+                    await agent.InitializeAsync(cancellationToken, correlationId);
                     return;
                 }
 
                 case CommandTypes.SessionClear:
-                    await orchestrator.ClearAsync(correlationId, cancellationToken);
+                {
+                    var command = envelope.Read<SessionClear>();
+                    var sessionId = command.SessionId ?? _selectedSessionId;
+                    if (!string.IsNullOrWhiteSpace(sessionId))
+                    {
+                        var agent = await agents.GetAsync(sessionId, cancellationToken);
+                        await agent.ClearAsync(correlationId, cancellationToken);
+                    }
                     return;
+                }
+
+                case CommandTypes.SessionList:
+                    await PublishSessionsAsync(correlationId, cancellationToken);
+                    return;
+
+                case CommandTypes.SessionDelete:
+                {
+                    var command = envelope.Read<SessionDeleteRequest>();
+                    await agents.DeleteAsync(command.SessionId, cancellationToken);
+                    if (string.Equals(_selectedSessionId, command.SessionId, StringComparison.Ordinal))
+                    {
+                        _selectedSessionId = null;
+                    }
+
+                    await sink.PublishAsync(
+                        EventTypes.SessionDeleteResult,
+                        new SessionDeleteResult(command.SessionId),
+                        correlationId,
+                        cancellationToken);
+                    return;
+                }
 
                 default:
                     await PublishErrorAsync(
@@ -195,4 +240,26 @@ public sealed class CommandRouter(
             new ErrorInfo(code, message),
             correlationId,
             CancellationToken.None);
+
+    private async Task PublishSessionsAsync(string correlationId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var list = await sessions.ListWithMetadataAsync(cancellationToken);
+            await sink.PublishAsync(
+                EventTypes.SessionListResult,
+                new SessionListResult(list),
+                correlationId,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Encerramento do host: não há cliente para receber o erro.
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, PiConstants.Messages.LogSessionListFailure);
+            await PublishErrorAsync(correlationId, ErrorCodes.SessionFailure, ex.Message);
+        }
+    }
 }

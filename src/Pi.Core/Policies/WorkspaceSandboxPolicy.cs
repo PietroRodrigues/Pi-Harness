@@ -61,7 +61,8 @@ public sealed class WorkspaceSandboxPolicy : IPermissionPolicy
     public bool IsAllowed(string path)
     {
         var full = Normalize(path, _root);
-        return IsInside(_root, full) || _allowedFolders.Any(folder => IsInside(folder, full));
+        return IsSafeDescendant(_root, full) ||
+               _allowedFolders.Any(folder => IsSafeDescendant(folder, full));
     }
 
     public string ResolvePath(string path)
@@ -100,6 +101,58 @@ public sealed class WorkspaceSandboxPolicy : IPermissionPolicy
 
         return string.Equals(root, candidate, StringComparison.OrdinalIgnoreCase) ||
                candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsSafeDescendant(string root, string candidate)
+    {
+        if (!IsInside(root, candidate))
+        {
+            return false;
+        }
+
+        // A validação léxica não basta: um junction/symlink interno pode apontar
+        // para fora do workspace. Falhe fechado ao encontrar um reparse point.
+        var current = root;
+        if (IsReparsePoint(current))
+        {
+            return false;
+        }
+
+        var relative = Path.GetRelativePath(root, candidate);
+        if (relative == ".")
+        {
+            return true;
+        }
+
+        foreach (var segment in relative.Split(
+                     [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                     StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            if (IsReparsePoint(current))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsReparsePoint(string path)
+    {
+        try
+        {
+            if (!File.Exists(path) && !Directory.Exists(path))
+            {
+                return false;
+            }
+
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     private static string? ExtractPath(string input)
