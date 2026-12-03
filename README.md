@@ -1,6 +1,6 @@
 # Pi-Harness
 
-**Status: em desenvolvimento.** O projeto já tem um núcleo funcional e testado, mas ainda evolui por itens priorizados: recursos, contratos e configurações podem mudar. A distinção entre o que existe hoje e o que está previsto está explícita neste documento e no backlog local de trabalho.
+**Status: em desenvolvimento.** O projeto já tem um núcleo funcional e testado, mas ainda evolui por itens priorizados: recursos, contratos e configurações podem mudar. A distinção entre o que existe hoje e o que está previsto está explícita neste documento e no [backlog versionado](docs/BACKLOG.md).
 
 O Pi-Harness é um *harness* — ambiente de execução controlado — para um assistente de IA no terminal. Ele separa a interface do agente:
 
@@ -61,7 +61,7 @@ A fronteira entre TUI e backend é o protocolo. Para mudar mensagens, é preciso
 
 O desenvolvimento é incremental e conduzido por requisitos priorizados:
 
-- o trabalho é organizado em **RF** (funcionais) e **RNF** (não funcionais) com status ✅/⬜ no `BACKLOG.md` (documento local de trabalho, não versionado);
+- o trabalho é organizado em épicos e itens priorizados com critérios de aceite no [`docs/BACKLOG.md`](docs/BACKLOG.md);
 - cada entrega é pequena, implementada com testes e validada antes de ser integrada;
 - números, textos e nomes compartilhados ficam em `Pi.Contracts/Constants`, para evitar valores duplicados;
 - **guardrails** impedem deriva da arquitetura: `tests/Pi.Bridge.Tests/StructureTests.cs` no backend e `src/Pi.Tui/scripts/check-architecture.ts` na TUI;
@@ -75,6 +75,7 @@ Fluxo recomendado para quem entra no projeto: escolher um item do backlog → en
 Pi-Harness/
 ├── .github/workflows/ci.yml     build, testes e guardrails
 ├── .vscode/                     configurações de debug e tasks
+├── docs/BACKLOG.md              backlog versionado, prioridades e critérios de aceite
 ├── docs/protocol-v1.md          contrato NDJSON entre TUI e backend
 ├── src/
 │   ├── Pi.Contracts/            envelope, comandos, eventos, snapshot, metadados e constantes
@@ -102,7 +103,7 @@ Pi-Harness/
 └── README.md
 ```
 
-`.pi-harness/` (snapshots/transcripts), `artifacts/` (binários e logs), `node_modules/` e `BACKLOG.md` são locais/ignorados pelo Git.
+`.pi-harness/` (snapshots/transcripts), `artifacts/` (binários e logs), `node_modules/` e `BACKLOG.md` na raiz (rascunho local) são ignorados pelo Git. O backlog publicado fica em `docs/BACKLOG.md`.
 
 ## Requisitos
 
