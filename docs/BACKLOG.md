@@ -782,7 +782,7 @@ A ordem é uma recomendação de dependências, não uma estimativa de prazo. Pr
 - Espelho TS `schema.ts` já está alinhado com o backend (item 55 ✅); divergência restante é apenas `SessionReady` (item 54).
 - Item 12 permanece como ✅ "nada a fazer" para evitar reabertura de trabalho redundante (`create_file` dentro de `edit_file`).
 - P1-1 ✅ commitado em `63b11f7`; representado funcionalmente no item 6, não duplicado em RNF.
-- A árvore validada é a atual, com `src/Pi.Harness.csproj` e os arquivos do host diretamente em `src/`.
+- A árvore validada é a atual, com `src/PiCode.csproj` e os arquivos do host diretamente em `src/`.
 - Itens que exigem novos eventos/comandos NDJSON dependem de atualização conjunta de `Pi.Contracts`, schema/transport TypeScript e `docs/protocol-v1.md`.
 - Todos os itens 65–89 são propostas pendentes; a inclusão no backlog não significa que a dependência correspondente já foi adicionada.
 - Tree-sitter, SQLite, `Microsoft.Extensions.AI`, ripgrep e PTY são tecnologias candidatas com adoção condicionada; C#/.NET e TypeScript permanecem as linguagens centrais.

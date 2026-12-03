@@ -38,7 +38,7 @@ const required = [
   "src/Pi.Infrastructure/Persistence/JsonSessionRepository.cs",
   "src/Pi.Infrastructure/Persistence/SessionPaths.cs",
   "src/Pi.Infrastructure/Persistence/TranscriptStore.cs",
-  "src/Pi.Harness.csproj",
+  "src/PiCode.csproj",
   "src/Program.cs",
   "src/appsettings.json",
   "src/Bridge/NdjsonReader.cs",

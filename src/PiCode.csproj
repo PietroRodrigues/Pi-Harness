@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <RootNamespace>Pi.Harness</RootNamespace>
-    <AssemblyName>Pi.Harness</AssemblyName>
+    <RootNamespace>PiCode</RootNamespace>
+    <AssemblyName>PiCode</AssemblyName>
     <EnableDefaultItems>false</EnableDefaultItems>
   </PropertyGroup>
 

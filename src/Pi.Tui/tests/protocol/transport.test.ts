@@ -114,15 +114,15 @@ async function waitFor(check: () => boolean, timeoutMs = 2000): Promise<void> {
 
 describe("comando do backend", () => {
   it("usa dotnet para a DLL do desenvolvimento", () => {
-    expect(backendCommand("/repo/artifacts/bin/Pi.Harness/debug/Pi.Harness.dll")).toEqual({
+    expect(backendCommand("/repo/artifacts/bin/PiCode/debug/PiCode.dll")).toEqual({
       command: "dotnet",
-      args: ["/repo/artifacts/bin/Pi.Harness/debug/Pi.Harness.dll", "--bridge", "stdio"]
+      args: ["/repo/artifacts/bin/PiCode/debug/PiCode.dll", "--bridge", "stdio"]
     })
   })
 
   it("executa direto o EXE self-contained da instalação", () => {
-    expect(backendCommand("/app/backend/Pi.Harness.exe")).toEqual({
-      command: "/app/backend/Pi.Harness.exe",
+    expect(backendCommand("/app/backend/PiCode.exe")).toEqual({
+      command: "/app/backend/PiCode.exe",
       args: ["--bridge", "stdio"]
     })
   })

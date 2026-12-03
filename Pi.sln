@@ -11,7 +11,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Pi.Core", "src\Pi.Core\Pi.C
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Pi.Infrastructure", "src\Pi.Infrastructure\Pi.Infrastructure.csproj", "{1E995E3D-FF52-4769-8E56-10C13740AC1B}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Pi.Harness", "src\Pi.Harness.csproj", "{998FF291-C4B6-40FB-803F-248EDA9E7670}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PiCode", "src\PiCode.csproj", "{998FF291-C4B6-40FB-803F-248EDA9E7670}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
 EndProject

@@ -170,7 +170,7 @@ try {
     Write-Host ""
     Write-Host "Release $tagName enviado. O GitHub Actions vai validar, empacotar e publicar o release."
     if (-not $SkipBuild) {
-        Write-Host "Pacote local: $(Join-Path $Root "artifacts\release\Pi-Harness-$Version-win-x64.zip")"
+        Write-Host "Pacote local: $(Join-Path $Root "artifacts\release\PiCode-$Version-win-x64.zip")"
     }
 } finally {
     Pop-Location

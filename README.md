@@ -1,18 +1,18 @@
-# Pi-Harness
+# PiCode
 
 **Status: em desenvolvimento.** O projeto já tem um núcleo funcional e testado, mas ainda evolui por itens priorizados: recursos, contratos e configurações podem mudar. A distinção entre o que existe hoje e o que está previsto está explícita neste documento e no [backlog versionado](docs/BACKLOG.md).
 
-O Pi-Harness é um *harness* — ambiente de execução controlado — para um assistente de IA no terminal. Ele separa a interface do agente:
+O PiCode é um *harness* — ambiente de execução controlado — para um assistente de IA no terminal. Ele separa a interface do agente:
 
 - a **TUI** (Bun + OpenTUI) cuida do terminal, da digitação e da renderização;
-- o **backend** (`Pi.Harness`, .NET) executa o agente, as ferramentas e a persistência;
+- o **backend** (`PiCode`, .NET) executa o agente, as ferramentas e a persistência;
 - os dois conversam apenas por **[NDJSON v1](docs/protocol-v1.md)**, um JSON por linha.
 
 Hoje o único provider implementado é o **Ollama local**. A arquitetura foi preparada para receber outros providers, inclusive remotos com chave de API, mas isso ainda é evolução planejada — não é comportamento atual. Não há telemetria externa: diagnósticos e eventos ficam em arquivos locais em `artifacts/debug/`.
 
 ## Visão geral
 
-O Pi-Harness permite:
+O PiCode permite:
 
 - conversar com um modelo rodando no computador, com resposta em streaming;
 - cancelar um turno sem encerrar a sessão;
@@ -28,13 +28,13 @@ Ele não é uma versão final de produto. Partes já estão estáveis e cobertas
 As dependências apontam sempre para a camada interna:
 
 ```text
-Pi.Tui ──NDJSON──> Pi.Harness ──> Pi.Infrastructure ──> Pi.Core ──> Pi.Contracts
+Pi.Tui ──NDJSON──> PiCode ──> Pi.Infrastructure ──> Pi.Core ──> Pi.Contracts
 ```
 
 | Camada | Responsabilidade |
 |---|---|
 | `Pi.Tui` | Interface de terminal: entrada, saída, estado reativo e cliente do protocolo. |
-| `Pi.Harness` | Composition root, ponte NDJSON, configuração, logging e supervisão da TUI. |
+| `PiCode` | Composition root, ponte NDJSON, configuração, logging e supervisão da TUI. |
 | `Pi.Infrastructure` | Ollama, ferramentas e persistência de sessões (transcript JSONL + metadados). |
 | `Pi.Core` | Orçamento de contexto, orquestrador e políticas. Não conhece HTTP, disco, host ou terminal. |
 | `Pi.Contracts` | Envelope, comandos, eventos, snapshot, metadados e constantes compartilhadas. É o único vocabulário comum. |
@@ -45,14 +45,14 @@ A fronteira entre TUI e backend é o protocolo. Para mudar mensagens, é preciso
 
 | Modo | Comando | Uso |
 |---|---|---|
-| **Supervise** (padrão) | `dotnet run --project src/Pi.Harness.csproj` | Inicia o serviço local (`--serve`) e a TUI supervisionada. |
-| **Serviço** | `dotnet run --project src/Pi.Harness.csproj -- --serve` | Sobe apenas o serviço NDJSON em loopback. |
-| **Stdio** | `dotnet run --project src/Pi.Harness.csproj -- --bridge stdio` | Backend NDJSON sobre stdin/stdout (fallback/testes). |
+| **Supervise** (padrão) | `dotnet run --project src/PiCode.csproj` | Inicia o serviço local (`--serve`) e a TUI supervisionada. |
+| **Serviço** | `dotnet run --project src/PiCode.csproj -- --serve` | Sobe apenas o serviço NDJSON em loopback. |
+| **Stdio** | `dotnet run --project src/PiCode.csproj -- --bridge stdio` | Backend NDJSON sobre stdin/stdout (fallback/testes). |
 | **Attach** | `bun run src/index.ts` (com `PI_HOST_ENDPOINT`) | TUI conecta a um serviço já rodando. |
 
 ### Ciclo de vida
 
-1. O supervisor inicia `Pi.Harness --serve`, aguarda o endpoint ficar vivo e injeta `PI_HOST_ENDPOINT` na TUI.
+1. O supervisor inicia `PiCode --serve`, aguarda o endpoint ficar vivo e injeta `PI_HOST_ENDPOINT` na TUI.
 2. A TUI conecta por socket loopback (NDJSON v1) ou cai para `--bridge stdio` se o endpoint não existir.
 3. Ao sair (`/sair` ou `/exit`), o supervisor drena o turno, salva a sessão, fecha conexões, para o host e encerra a árvore de processos.
 4. O Job Object do Windows garante que, mesmo com `Stop-Process` ou `Shift+F5`, todos os processos filhos são encerrados.
@@ -82,7 +82,7 @@ Pi-Harness/
 │   ├── Pi.Core/                 abstrações, orquestrador, budget e políticas
 │   ├── Pi.Infrastructure/       Ollama, ferramentas e persistência (transcript + metadados)
 │   ├── Pi.Tui/                  Bun + OpenTUI (protocol/state/ui/telemetry + tests)
-│   ├── Pi.Harness.csproj        projeto do backend
+│   ├── PiCode.csproj            projeto do backend
 │   ├── Program.cs               composition root (delega ao PiRuntime)
 │   ├── appsettings.json         configuração padrão do host
 │   ├── Bridge/                  leitura/escrita NDJSON e despacho de comandos
@@ -109,7 +109,7 @@ Pi-Harness/
 
 | Requisito | Observação |
 |---|---|
-| [.NET SDK 10.0](https://dotnet.microsoft.com/download) | Versão fixada em `global.json`. |
+| [.NET SDK 10.0.400](https://dotnet.microsoft.com/download) | Versão fixada em `global.json`. |
 | [Ollama](https://ollama.com/download) | Precisa estar instalado; o Pi não instala o Ollama. |
 | [Bun 1.4.5+](https://bun.sh/) | Necessário para a TUI; a CI usa 1.4.5. |
 | Git | Usado para ler a branch exibida no snapshot. |
@@ -125,7 +125,7 @@ Copy-Item .env.example .env
 
 # 3. Compile e inicie tudo
 dotnet build Pi.sln --configuration Debug
-dotnet run --project src/Pi.Harness.csproj
+dotnet run --project src/PiCode.csproj
 ```
 
 Se a TUI não estiver com as dependências instaladas, o supervisor roda `bun install --frozen-lockfile` automaticamente. Saia com `/sair` ou `/exit`: TUI e backend são encerrados; o Ollama continua aberto para a próxima execução, a menos que `OLLAMA_STOP_ON_EXIT=1`.
@@ -134,7 +134,7 @@ Para validar o ambiente sem abrir o terminal:
 
 ```powershell
 $env:PI_SKIP_TUI = '1'
-dotnet run --project src/Pi.Harness.csproj
+dotnet run --project src/PiCode.csproj
 ```
 
 > **Tool calling:** o modelo padrão responde em texto. Para testar chamadas de ferramentas, use um modelo com suporte a functions, por exemplo `PI_MODEL=qwen3-6b-iq2-local`.
@@ -142,10 +142,10 @@ dotnet run --project src/Pi.Harness.csproj
 ## Como funciona em execução
 
 ```text
-dotnet run --project src/Pi.Harness.csproj
+dotnet run --project src/PiCode.csproj
   └─> PiRuntime (supervise)
         └─> TuiProcessSupervisor
-              ├─> Pi.Harness --serve (loopback, endpoint em host.json)
+              ├─> PiCode --serve (loopback, endpoint em host.json)
               └─> bun run src/index.ts (PI_HOST_ENDPOINT)
                     └─> NDJSON v1 (socket) ──> TUI
 ```
@@ -217,7 +217,7 @@ Se você não tem o PowerShell 7 (`pwsh`), use `powershell -NoProfile -Execution
 O script exige working tree limpa e branch `main`/`master` sincronizada com o `origin`, roda os testes, gera o pacote portátil (sem instalador) e só então cria e envia a tag. O mesmo zip é anexado ao GitHub Release:
 
 ```text
-artifacts/release/Pi-Harness-0.3.1-win-x64.zip
+artifacts/release/PiCode-0.3.1-win-x64.zip
 ```
 
 Use `-SkipTests` ou `-SkipBuild` para pular etapas específicas. Para gerar apenas o pacote local:

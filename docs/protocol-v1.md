@@ -1,6 +1,6 @@
 # Protocolo NDJSON v1
 
-Contrato exclusivo entre `src/Pi.Tui` e `Pi.Harness`, independente do transporte.
+Contrato exclusivo entre `src/Pi.Tui` e `PiCode`, independente do transporte.
 
 - **Framing:** uma mensagem JSON por linha (`\n`), UTF-8, em qualquer transporte.
 - **Transportes:** `--bridge stdio` (stdin/stdout do subprocesso) ou serviço local TCP
@@ -92,7 +92,7 @@ o supervisor pede o encerramento gracioso do serviço (EOF no stdin) e remove o 
   "id": "default",
   "model": "qwen3.8-2b-local",
   "agent": "geral",
-  "cwd": "C:/projetos/Pi-Harness",
+  "cwd": "C:/projetos/PiCode",
   "branch": "main",
   "messages": [
     { "role": "user", "text": "leia a.txt", "timestamp": "..." },
@@ -123,7 +123,7 @@ o supervisor pede o encerramento gracioso do serviço (EOF no stdin) e remove o 
       "id": "default",
       "model": "qwen3.8-2b-local",
       "agent": "geral",
-      "cwd": "C:/projetos/Pi-Harness",
+      "cwd": "C:/projetos/PiCode",
       "branch": "main",
       "createdAt": "2026-12-02T10:00:00.000Z",
       "updatedAt": "2026-12-02T10:30:00.000Z",

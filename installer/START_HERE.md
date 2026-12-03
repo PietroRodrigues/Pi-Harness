@@ -1,23 +1,23 @@
-# Pi-Harness — primeiros passos
+# PiCode — primeiros passos
 
 Este pacote já contém o backend .NET e o runtime do Bun. **Você não precisa instalar .NET nem Bun.**
 
-Você ainda precisa ter o **Ollama** instalado no computador, porque é ele que executa o modelo de IA. O Pi-Harness não instala o Ollama.
+Você ainda precisa ter o **Ollama** instalado no computador, porque é ele que executa o modelo de IA. O PiCode não instala o Ollama.
 
 Este guia vale tanto para o **zip portátil** quanto para o **instalador**.
 
 ## Como abrir
 
-**Zip portátil:** extraia o arquivo para uma pasta (por exemplo, `C:\Pi-Harness`) e execute:
+**Zip portátil:** extraia o arquivo para uma pasta (por exemplo, `C:\PiCode`) e execute:
 
 ```text
-Pi-Harness.cmd
+PiCode.cmd
 ```
 
-**Instalador:** use o atalho **Pi-Harness** no Menu Iniciar (ou o atalho na área de trabalho, se você habilitou essa opção). Também é possível executar:
+**Instalador:** use o atalho **PiCode** no Menu Iniciar (ou o atalho na área de trabalho, se você habilitou essa opção). Também é possível executar:
 
 ```text
-%LOCALAPPDATA%\Pi-Harness\Pi-Harness.cmd
+%LOCALAPPDATA%\PiCode\PiCode.cmd
 ```
 
 ## Primeira execução
@@ -41,7 +41,7 @@ PI_MODEL=qwen3-6b-iq2-local
 
 | Comando | Ação |
 |---|---|
-| `/sair` ou `/exit` | Encerra o Pi-Harness. |
+| `/sair` ou `/exit` | Encerra o PiCode. |
 | `Ctrl+P` | Foca o campo de texto. |
 | `Ctrl+L` | Limpa o contexto da conversa. |
 | `Ctrl+C` | Copia seleção ou cancela o turno; não encerra o programa. |
@@ -56,10 +56,10 @@ Se você ver uma tela com texto de erro (stack trace) em vez do título **Pi —
 ## Pasta da instalação ou extração
 
 ```text
-%LOCALAPPDATA%\Pi-Harness\
-├── Pi-Harness.cmd       launcher padrão (sobe serviço + TUI)
-├── Pi-Harness-Service.cmd  inicia só o serviço local (--serve)
-├── Pi-Harness-Attach.cmd   anexa TUI a serviço existente
+%LOCALAPPDATA%\PiCode\
+├── PiCode.cmd       launcher padrão (sobe serviço + TUI)
+├── PiCode-Service.cmd  inicia só o serviço local (--serve)
+├── PiCode-Attach.cmd   anexa TUI a serviço existente
 ├── backend\              backend .NET self-contained
 ├── runtime\              Bun
 ├── tui\                  interface compilada e dependências
@@ -72,8 +72,8 @@ Se você ver uma tela com texto de erro (stack trace) em vez do título **Pi —
 
 | Script | Uso |
 |---|---|
-| `Pi-Harness.cmd` | Padrão: inicia o serviço local e a TUI supervisionada. |
-| `Pi-Harness-Service.cmd` | Sobe apenas o serviço NDJSON em loopback (`--serve`). Útil para depuração ou anexar depois. |
-| `Pi-Harness-Attach.cmd` | Inicia só a TUI conectando a um serviço já rodando (lê `PI_HOST_ENDPOINT`). |
+| `PiCode.cmd` | Padrão: inicia o serviço local e a TUI supervisionada. |
+| `PiCode-Service.cmd` | Sobe apenas o serviço NDJSON em loopback (`--serve`). Útil para depuração ou anexar depois. |
+| `PiCode-Attach.cmd` | Inicia só a TUI conectando a um serviço já rodando (lê `PI_HOST_ENDPOINT`). |
 
 Para desinstalar o instalador, use **Adicionar ou remover programas** no Windows. No zip portátil, basta apagar a pasta extraída. Os logs gerados em `artifacts/` são removidos junto.

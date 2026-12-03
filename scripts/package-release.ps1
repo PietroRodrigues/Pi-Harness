@@ -54,7 +54,7 @@ New-Item -ItemType Directory -Path $backendDir, $runtimeDir, $tuiDir -Force | Ou
 New-Item -ItemType Directory -Path (Join-Path $tuiDir "dist") -Force | Out-Null
 
 Write-Host "Publicando backend win-x64 self-contained..."
-dotnet publish (Join-Path $Root "src\Pi.Harness.csproj") `
+dotnet publish (Join-Path $Root "src\PiCode.csproj") `
     --configuration Release `
     --runtime win-x64 `
     --self-contained true `
@@ -100,35 +100,35 @@ Copy-Item -Path (Join-Path $Root "installer\THIRD_PARTY_NOTICES.md") -Destinatio
 $launcher = @'
 @echo off
 setlocal
-set "PI_BACKEND_DLL=%~dp0backend\Pi.Harness.exe"
+set "PI_BACKEND_DLL=%~dp0backend\PiCode.exe"
 set "PI_HOST_LOG=%~dp0artifacts\debug\pi-host.log"
 set "PI_WORKSPACE=%~dp0"
 "%~dp0runtime\bun.exe" "%~dp0tui\dist\index.js" %*
 endlocal
 '@
-Set-Content -LiteralPath (Join-Path $payload "Pi-Harness.cmd") -Value $launcher -Encoding ascii
+Set-Content -LiteralPath (Join-Path $payload "PiCode.cmd") -Value $launcher -Encoding ascii
 
 $launcherService = @'
 @echo off
 setlocal
-set "PI_BACKEND_DLL=%~dp0backend\Pi.Harness.exe"
+set "PI_BACKEND_DLL=%~dp0backend\PiCode.exe"
 set "PI_HOST_LOG=%~dp0artifacts\debug\pi-host.log"
 set "PI_WORKSPACE=%~dp0"
-"%~dp0backend\Pi.Harness.exe" --serve
+"%~dp0backend\PiCode.exe" --serve
 endlocal
 '@
-Set-Content -LiteralPath (Join-Path $payload "Pi-Harness-Service.cmd") -Value $launcherService -Encoding ascii
+Set-Content -LiteralPath (Join-Path $payload "PiCode-Service.cmd") -Value $launcherService -Encoding ascii
 
 $launcherAttach = @'
 @echo off
 setlocal
-set "PI_BACKEND_DLL=%~dp0backend\Pi.Harness.exe"
+set "PI_BACKEND_DLL=%~dp0backend\PiCode.exe"
 set "PI_HOST_LOG=%~dp0artifacts\debug\pi-host.log"
 set "PI_WORKSPACE=%~dp0"
 "%~dp0runtime\bun.exe" "%~dp0tui\dist\index.js" %*
 endlocal
 '@
-Set-Content -LiteralPath (Join-Path $payload "Pi-Harness-Attach.cmd") -Value $launcherAttach -Encoding ascii
+Set-Content -LiteralPath (Join-Path $payload "PiCode-Attach.cmd") -Value $launcherAttach -Encoding ascii
 
 if (-not $SkipInstaller) {
     $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
@@ -154,7 +154,7 @@ if (-not $SkipInstaller) {
         Set-Location $previous
     }
 
-    $installerName = "Pi-Harness-setup-$Version-win-x64.exe"
+    $installerName = "PiCode-setup-$Version-win-x64.exe"
     $installerPath = Join-Path (Join-Path $fullOutput "installer") $installerName
     $installer = Get-Item -LiteralPath $installerPath -ErrorAction SilentlyContinue
     if (-not $installer) {
@@ -165,7 +165,7 @@ if (-not $SkipInstaller) {
 }
 
 if ($Zip) {
-    $zipName = "Pi-Harness-$Version-win-x64.zip"
+    $zipName = "PiCode-$Version-win-x64.zip"
     $zipPath = Join-Path $fullOutput $zipName
 
     if (Test-Path -LiteralPath $zipPath) {

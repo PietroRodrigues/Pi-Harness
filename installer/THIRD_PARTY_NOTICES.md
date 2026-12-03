@@ -1,6 +1,6 @@
 # Avisos de terceiros
 
-O pacote do Pi-Harness redistribui os seguintes componentes de terceiros.
+O pacote do PiCode redistribui os seguintes componentes de terceiros.
 
 ## Runtime do Bun
 

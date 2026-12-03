@@ -15,7 +15,7 @@ public class StructureTests
             "Pi.sln",
             "docs/protocol-v1.md",
             ".env.example",
-            "src/Pi.Harness.csproj",
+            "src/PiCode.csproj",
             "src/Program.cs",
             "src/Bridge/CommandDispatcher.cs",
             "src/Configuration/ServiceSettings.cs",

@@ -145,7 +145,7 @@ public static partial class PiConstants
         public const string BridgeTransportStdio = "stdio";
         public const string ServeFlag = "--serve";
         public const string InspectorFlagPrefix = "--inspect=";
-        public const string HostLogPrefix = "[Pi.Harness] ";
+        public const string HostLogPrefix = "[PiCode] ";
         public const string UnknownBranch = "—";
         public const string AttemptsSeparator = "; ";
         public const char LineFeed = '\n';

@@ -2,10 +2,10 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Pi.Harness (Supervise)",
+      "name": "PiCode (Supervise)",
       "type": "coreclr",
       "request": "launch",
-      "program": "${workspaceFolder}/artifacts/bin/Pi.Harness/debug/Pi.Harness.dll",
+      "program": "${workspaceFolder}/artifacts/bin/PiCode/debug/PiCode.dll",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "stopAtEntry": false,
@@ -15,10 +15,10 @@
       }
     },
     {
-      "name": "Pi.Harness (Serve)",
+      "name": "PiCode (Serve)",
       "type": "coreclr",
       "request": "launch",
-      "program": "${workspaceFolder}/artifacts/bin/Pi.Harness/debug/Pi.Harness.dll",
+      "program": "${workspaceFolder}/artifacts/bin/PiCode/debug/PiCode.dll",
       "args": ["--serve"],
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
@@ -67,9 +67,9 @@
   ],
   "compounds": [
     {
-      "name": "Pi.Harness Full Stack",
+      "name": "PiCode Full Stack",
       "configurations": [
-        "Pi.Harness (Serve)",
+        "PiCode (Serve)",
         "Pi.Tui (Attach)"
       ],
       "stopAll": true

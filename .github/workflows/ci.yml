@@ -21,7 +21,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 10.0.400
 
       - name: Restore
         run: dotnet restore Pi.sln
@@ -67,7 +67,7 @@ jobs:
           $env:OLLAMA_AUTO_START = '0'
 
           $endpointPath = Join-Path $PWD '.pi-harness/runtime/host.json'
-          $backend = Join-Path $PWD 'artifacts/bin/Pi.Harness/release/Pi.Harness.exe'
+          $backend = Join-Path $PWD 'artifacts/bin/PiCode/release/PiCode.exe'
           if (-not (Test-Path -LiteralPath $backend)) {
             throw "Backend não encontrado em $backend. O build Release não gerou o executável esperado."
           }
@@ -141,11 +141,11 @@ jobs:
       - name: Smoke test package build
         run: |
           pwsh scripts/package-release.ps1 -Version 0.1.0-ci -SkipInstaller -Zip
-          if (-not (Test-Path 'artifacts/release/payload/Pi-Harness.cmd')) {
+          if (-not (Test-Path 'artifacts/release/payload/PiCode.cmd')) {
             Write-Error "Package launcher not found"
             exit 1
           }
-          if (-not (Test-Path 'artifacts/release/Pi-Harness-0.1.0-ci-win-x64.zip')) {
+          if (-not (Test-Path 'artifacts/release/PiCode-0.1.0-ci-win-x64.zip')) {
             Write-Error "Portable package not found"
             exit 1
           }
@@ -169,7 +169,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 10.0.400
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -193,7 +193,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           pwsh scripts/package-release.ps1 -Version $env:VERSION -SkipInstaller -Zip
-          $zip = "artifacts/release/Pi-Harness-$env:VERSION-win-x64.zip"
+          $zip = "artifacts/release/PiCode-$env:VERSION-win-x64.zip"
           if (-not (Test-Path -LiteralPath $zip)) {
             throw "Pacote portátil não encontrado em $zip."
           }
@@ -201,8 +201,8 @@ jobs:
       - name: Upload portable artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Pi-Harness-${{ steps.version.outputs.version }}-win-x64
-          path: artifacts/release/Pi-Harness-${{ steps.version.outputs.version }}-win-x64.zip
+          name: PiCode-${{ steps.version.outputs.version }}-win-x64
+          path: artifacts/release/PiCode-${{ steps.version.outputs.version }}-win-x64.zip
           if-no-files-found: error
 
       - name: Create GitHub Release
@@ -210,7 +210,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          name: Pi-Harness ${{ steps.version.outputs.version }}
+          name: PiCode ${{ steps.version.outputs.version }}
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
-          files: artifacts/release/Pi-Harness-${{ steps.version.outputs.version }}-win-x64.zip
+          files: artifacts/release/PiCode-${{ steps.version.outputs.version }}-win-x64.zip

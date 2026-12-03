@@ -129,7 +129,7 @@ public static class HostConfigurationLoader
     }
 
     // Instalação (executável .exe fora do repositório) ou raiz do repo em desenvolvimento.
-    // Dev: AppContext.BaseDirectory aponta para artifacts/bin/Pi.Harness/debug, então
+    // Dev: AppContext.BaseDirectory aponta para artifacts/bin/PiCode/debug, então
     // subir dois níveis chega na raiz do repositório onde ficam global.json e src/Pi.Tui.
     private static string InstallationRoot()
     {

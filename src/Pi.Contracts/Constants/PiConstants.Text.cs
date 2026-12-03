@@ -92,7 +92,7 @@ public static partial class PiConstants
         public const string MissingFileAttemptTemplate = "{0} (arquivo não encontrado)";
         public const string NoProcessCreatedAttemptTemplate = "{0} (nenhum processo criado)";
         public const string FailedAttemptTemplate = "{0} ({1})";
-        public const string RepoRootNotFoundTemplate = "Não foi possível localizar a raiz do Pi-Harness ({0} + {1}).";
+        public const string RepoRootNotFoundTemplate = "Não foi possível localizar a raiz do PiCode ({0} + {1}).";
         public const string TuiPackageNotFoundTemplate = "{0}ERRO: {1} não encontrado.";
         public const string TuiSkippedTemplate = "{0}{1}={2}: ambiente validado; TUI não iniciada.";
         public const string TuiInstallFailedTemplate = "{0}{1} {2} falhou (código {3}).";

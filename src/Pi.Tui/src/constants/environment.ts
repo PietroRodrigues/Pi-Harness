@@ -24,7 +24,7 @@ export const PATHS = {
   artifacts: "artifacts",
   parentDirectory: "..",
   debugLogDir: ["artifacts", "debug"],
-  hostDll: ["artifacts", "bin", "Pi.Harness", "debug", "Pi.Harness.dll"],
+  hostDll: ["artifacts", "bin", "PiCode", "debug", "PiCode.dll"],
   serviceEndpoint: [".pi-harness", "runtime", "host.json"],
   logFiles: {
     host: "pi-host.log",

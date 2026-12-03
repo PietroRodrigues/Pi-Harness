@@ -67,7 +67,7 @@ public static partial class PiConstants
         public const string DebugFolderName = "debug";
         public const string HostLogFileName = "pi-host.log";
         public const string ServiceLogFileName = "pi-service.log";
-        public const string HarnessDllFileName = "Pi.Harness.dll";
+        public const string HarnessDllFileName = "PiCode.dll";
         public const string HarnessFolderName = ".pi-harness";
         public const string RuntimeFolderName = "runtime";
         public const string ServiceEndpointFileName = "host.json";
