@@ -1,6 +1,6 @@
 // Diagnósticos da TUI em arquivo. Nunca escreve no stdout: ali só pode passar
 // o que o OpenTUI desenha, e o backend usa o próprio stdout para NDJSON.
-import { appendFileSync, existsSync, mkdirSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { COMMANDS, ENV, GLYPHS, PATHS, TEXT } from "../constants"
 
@@ -35,6 +35,11 @@ export function debugEnabled(): boolean {
   return value === ENV.debugEnabledFlag || value?.toLowerCase() === ENV.debugTrueText
 }
 
+export function keepLogsEnabled(): boolean {
+  const value = process.env[ENV.keepLogs]
+  return value === ENV.debugEnabledFlag || value?.toLowerCase() === ENV.debugTrueText
+}
+
 export function resolveLogDir(): string {
   return process.env[ENV.debugLogDir] ?? join(findRepoRoot(), ...PATHS.debugLogDir)
 }
@@ -50,6 +55,12 @@ export class FileLogger {
     if (!enabled) return
 
     mkdirSync(logDir, { recursive: true })
+
+    if (!keepLogsEnabled()) {
+      this.truncate(PATHS.logKeys.tui)
+      this.truncate(PATHS.logKeys.ndjson)
+    }
+
     this.log(TEXT.logs.tuiBoot, {
       pid: process.pid,
       cwd: process.cwd(),
@@ -99,6 +110,14 @@ export class FileLogger {
   private append(name: LogName, content: string): void {
     try {
       appendFileSync(this.path(name), content)
+    } catch {
+      // O diagnóstico nunca pode derrubar a TUI.
+    }
+  }
+
+  private truncate(name: LogName): void {
+    try {
+      writeFileSync(this.path(name), TEXT.common.empty)
     } catch {
       // O diagnóstico nunca pode derrubar a TUI.
     }

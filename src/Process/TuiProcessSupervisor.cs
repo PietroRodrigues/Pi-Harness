@@ -48,6 +48,7 @@ public sealed class TuiProcessSupervisor
     private readonly string _root;
     private readonly string _tuiDirectory;
     private readonly string _supervisorLog;
+    private readonly string _serviceLog;
     private readonly IReadOnlyDictionary<string, string> _environment;
     private readonly object _serviceLogLock = new();
 
@@ -71,6 +72,11 @@ public sealed class TuiProcessSupervisor
             PiConstants.Paths.ArtifactsFolderName,
             PiConstants.Paths.DebugFolderName,
             PiConstants.Paths.SupervisorLogFileName);
+        _serviceLog = Path.Combine(
+            _root,
+            PiConstants.Paths.ArtifactsFolderName,
+            PiConstants.Paths.DebugFolderName,
+            PiConstants.Paths.ServiceLogFileName);
         _environment = environment ?? new Dictionary<string, string>();
     }
 
@@ -128,6 +134,14 @@ public sealed class TuiProcessSupervisor
         var endpointPath = ResolveEndpointPath();
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+        // Nova execução começa com logs limpos. Um serviço já vivo pertence a
+        // outra instância: nesse caso os arquivos dela são preservados.
+        if (!await IsServiceLiveAsync(endpointPath, stop.Token))
+        {
+            ResetLogs();
+        }
+
         ConsoleCancelEventHandler onCancel = (_, args) =>
         {
             args.Cancel = true;
@@ -584,21 +598,38 @@ public sealed class TuiProcessSupervisor
 
         try
         {
-            var path = Path.Combine(
-                _root,
-                PiConstants.Paths.ArtifactsFolderName,
-                PiConstants.Paths.DebugFolderName,
-                PiConstants.Paths.ServiceLogFileName);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(_serviceLog)!);
 
             lock (_serviceLogLock)
             {
-                File.AppendAllText(path, line + Environment.NewLine);
+                File.AppendAllText(_serviceLog, line + Environment.NewLine);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Diagnóstico do serviço é best-effort e nunca derruba a TUI.
+        }
+    }
+
+    private void ResetLogs()
+    {
+        DiagnosticsPaths.Reset(_supervisorLog);
+        DiagnosticsPaths.Reset(_serviceLog);
+    }
+
+    private static async Task<bool> IsServiceLiveAsync(
+        string endpointPath,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var endpoint = await HostEndpoint.TryReadAsync(endpointPath, cancellationToken);
+            return endpoint is not null &&
+                   await HostEndpoint.IsLiveAsync(endpoint, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
         }
     }
 

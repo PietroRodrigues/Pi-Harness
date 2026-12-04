@@ -1,7 +1,14 @@
 import { describe, expect, it } from "bun:test"
-import { existsSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { debugEnabled, findRepoRoot, resolveLogDir } from "../../src/telemetry/fileLogger"
+import {
+  FileLogger,
+  debugEnabled,
+  findRepoRoot,
+  keepLogsEnabled,
+  resolveLogDir
+} from "../../src/telemetry/fileLogger"
 
 function withEnv<T>(name: string, value: string | undefined, action: () => T): T {
   const previous = process.env[name]
@@ -34,5 +41,41 @@ describe("telemetria em arquivo", () => {
   it("respeita PI_DEBUG_LOG_DIR", () => {
     const custom = withEnv("PI_DEBUG_LOG_DIR", "C:/temp/pi-logs", resolveLogDir)
     expect(custom).toBe("C:/temp/pi-logs")
+  })
+
+  it("interpreta PI_KEEP_LOGS", () => {
+    expect(withEnv("PI_KEEP_LOGS", "1", keepLogsEnabled)).toBe(true)
+    expect(withEnv("PI_KEEP_LOGS", "TRUE", keepLogsEnabled)).toBe(true)
+    expect(withEnv("PI_KEEP_LOGS", "0", keepLogsEnabled)).toBe(false)
+    expect(withEnv("PI_KEEP_LOGS", undefined, keepLogsEnabled)).toBe(false)
+  })
+
+  it("limpa os logs ao iniciar uma nova execução", () => {
+    const directory = mkdtempSync(join(tmpdir(), "pi-logs-"))
+    try {
+      writeFileSync(join(directory, "pi-tui.log"), "conteudo antigo")
+      writeFileSync(join(directory, "ndjson-trace.log"), "conteudo antigo")
+
+      withEnv("PI_KEEP_LOGS", undefined, () => new FileLogger(true, directory))
+
+      expect(readFileSync(join(directory, "pi-tui.log"), "utf8")).not.toContain("conteudo antigo")
+      expect(readFileSync(join(directory, "pi-tui.log"), "utf8")).not.toBe("")
+      expect(readFileSync(join(directory, "ndjson-trace.log"), "utf8")).toBe("")
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it("preserva os logs com PI_KEEP_LOGS", () => {
+    const directory = mkdtempSync(join(tmpdir(), "pi-logs-"))
+    try {
+      writeFileSync(join(directory, "pi-tui.log"), "conteudo antigo")
+
+      withEnv("PI_KEEP_LOGS", "1", () => new FileLogger(true, directory))
+
+      expect(readFileSync(join(directory, "pi-tui.log"), "utf8")).toContain("conteudo antigo")
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
 })

@@ -35,6 +35,48 @@ public static class DiagnosticsPaths
 
     public static string File(string fileName) => Path.Combine(DebugDirectory(), fileName);
 
+    /// <summary>
+    /// Trunca o arquivo para uma nova execução. PI_KEEP_LOGS=1 preserva o
+    /// histórico anterior; falhas de IO nunca propagam.
+    /// </summary>
+    public static void Reset(string path)
+    {
+        if (KeepLogs())
+        {
+            return;
+        }
+
+        try
+        {
+            var directory = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            var gate = Gates.GetOrAdd(path, _ => new object());
+            lock (gate)
+            {
+                using var stream = new FileStream(
+                    path,
+                    FileMode.Create,
+                    FileAccess.Write,
+                    FileShare.ReadWrite);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Diagnóstico é best-effort e nunca derruba o host.
+        }
+    }
+
+    public static bool KeepLogs()
+    {
+        var value = Environment.GetEnvironmentVariable(PiConstants.Env.PiKeepLogs);
+        return value == PiConstants.Protocol.TrueValue ||
+               string.Equals(value, PiConstants.Protocol.TrueWord, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Anexa uma linha com timestamp UTC; falhas de IO nunca propagam.</summary>
     public static void Append(string path, string line)
     {

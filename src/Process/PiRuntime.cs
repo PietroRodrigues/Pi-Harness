@@ -11,6 +11,7 @@ using Pi.Harness.Bridge;
 using Pi.Harness.Configuration;
 using Pi.Harness.DependencyInjection;
 using Pi.Harness.Server;
+using Pi.Infrastructure.Diagnostics;
 using Pi.Infrastructure.Llm;
 
 using static Pi.Contracts.Constants.PiConstants.Messages;
@@ -38,6 +39,7 @@ public sealed class PiRuntime(CliArguments cli)
         });
 
         var configuration = HostConfigurationLoader.Load(builder.Configuration);
+        await ResetLogsAsync(configuration, cancellationToken);
         configuration.ConfigureLogging(builder.Logging);
 
         builder.Services
@@ -211,6 +213,38 @@ public sealed class PiRuntime(CliArguments cli)
         }
 
         return 0;
+    }
+
+    // Uma nova execução começa com os logs limpos. Quando já existe um serviço
+    // vivo, esta instância é secundária e não pode apagar o log de quem roda.
+    private async Task ResetLogsAsync(
+        HostConfiguration configuration,
+        CancellationToken cancellationToken)
+    {
+        if (cli.Mode == CliMode.Serve &&
+            await IsServiceLiveAsync(configuration.Service.EndpointPath, cancellationToken))
+        {
+            return;
+        }
+
+        DiagnosticsPaths.Reset(configuration.LogPath);
+        DiagnosticsPaths.Reset(DiagnosticsPaths.File(PiConstants.Paths.OllamaLogFileName));
+    }
+
+    private static async Task<bool> IsServiceLiveAsync(
+        string endpointPath,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var endpoint = await HostEndpoint.TryReadAsync(endpointPath, cancellationToken);
+            return endpoint is not null &&
+                   await HostEndpoint.IsLiveAsync(endpoint, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
     }
 
     private static void LogResolvedConfiguration(

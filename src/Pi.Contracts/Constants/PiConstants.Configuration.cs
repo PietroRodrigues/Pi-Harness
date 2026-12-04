@@ -133,6 +133,7 @@ public static partial class PiConstants
         public const string BunInstall = "BUN_INSTALL";
         public const string PiTuiInspect = "PI_TUI_INSPECT";
         public const string PiHostLog = "PI_HOST_LOG";
+        public const string PiKeepLogs = "PI_KEEP_LOGS";
         public const char CommentPrefix = '#';
         public const char AssignmentSeparator = '=';
         public static readonly char[] Quotes = ['"', '\''];

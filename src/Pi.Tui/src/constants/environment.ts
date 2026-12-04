@@ -8,6 +8,7 @@ export const ENV = {
   workspace: "PI_WORKSPACE",
   debug: "PI_DEBUG",
   debugLogDir: "PI_DEBUG_LOG_DIR",
+  keepLogs: "PI_KEEP_LOGS",
   dotnetEnvironment: "DOTNET_ENVIRONMENT",
   debugEnabledFlag: "1",
   debugTrueText: "true",
