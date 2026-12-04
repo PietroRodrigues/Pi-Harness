@@ -77,6 +77,7 @@ export class StdioTransport implements Transport {
     if (this.child) return
 
     const backendPath = resolveBackendDll()
+    const backend = backendCommand(backendPath)
     const env = { ...process.env }
 
     if (this.logger.enabled && !env[ENV.dotnetEnvironment]) {
@@ -89,7 +90,9 @@ export class StdioTransport implements Transport {
     this.logger.log(TEXT.logs.backendStarted, {
       dll: backendPath,
       pid: child.pid,
-      debug: this.logger.enabled
+      debug: this.logger.enabled,
+      command: backend.command,
+      args: backend.args
     })
 
     child.stdout.setEncoding(PROTOCOL.io.encoding)

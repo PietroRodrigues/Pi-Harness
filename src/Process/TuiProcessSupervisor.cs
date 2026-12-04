@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using Pi.Contracts.Constants;
 using Pi.Harness.Server;
+using Pi.Infrastructure.Diagnostics;
 
 namespace Pi.Harness.Process;
 
@@ -46,6 +47,7 @@ public sealed class TuiProcessSupervisor
 {
     private readonly string _root;
     private readonly string _tuiDirectory;
+    private readonly string _supervisorLog;
     private readonly IReadOnlyDictionary<string, string> _environment;
     private readonly object _serviceLogLock = new();
 
@@ -64,6 +66,11 @@ public sealed class TuiProcessSupervisor
             _root,
             PiConstants.Paths.SourceFolderName,
             PiConstants.Paths.TuiFolderName);
+        _supervisorLog = Path.Combine(
+            _root,
+            PiConstants.Paths.ArtifactsFolderName,
+            PiConstants.Paths.DebugFolderName,
+            PiConstants.Paths.SupervisorLogFileName);
         _environment = environment ?? new Dictionary<string, string>();
     }
 
@@ -129,10 +136,18 @@ public sealed class TuiProcessSupervisor
 
         Console.CancelKeyPress += onCancel;
 
+        Log(string.Format(
+            PiConstants.Messages.SupervisorRootResolved,
+            _root,
+            Workspace,
+            endpointPath,
+            _tuiDirectory));
+
         // Cria o Job Object que mantém a árvore de processos junto.
         // Quando o supervisor morre (incluindo Stop-Process/Shift+F5),
         // o kernel encerra todos os processos atribuídos ao job.
         using var job = ProcessJob.CreateForCurrentProcess();
+        Log(string.Format(PiConstants.Messages.SupervisorJobCreated, job is not null));
 
         System.Diagnostics.Process? service = null;
         System.Diagnostics.Process? tui = null;
@@ -161,9 +176,16 @@ public sealed class TuiProcessSupervisor
                     : string.Format(
                         PiConstants.Messages.ServiceStartupFailedTemplate,
                         PiConstants.Protocol.HostLogPrefix);
+                Log(message);
                 await Console.Error.WriteLineAsync(message);
                 return 1;
             }
+
+            Log(string.Format(
+                PiConstants.Messages.SupervisorEndpointReady,
+                endpoint.Pid,
+                endpoint.Host,
+                endpoint.Port));
 
             // Segunda instância encerra com 0 quando já existe serviço: nesse caso
             // o endpoint pertence ao processo existente e não deve ser encerrado aqui.
@@ -182,6 +204,7 @@ public sealed class TuiProcessSupervisor
                 PiConstants.Messages.TuiStartedTemplate,
                 PiConstants.Protocol.HostLogPrefix,
                 tui.Id));
+            Log(string.Format(PiConstants.Messages.SupervisorTuiStarted, tui.Id));
 
             try
             {
@@ -196,6 +219,7 @@ public sealed class TuiProcessSupervisor
                 {
                     // Backend morreu antes da TUI: encerra a TUI para não deixar
                     // o terminal em estado quebrado (mouse tracking / raw mode).
+                    Log(PiConstants.Messages.SupervisorBackendDied);
                     await Console.Error.WriteLineAsync(string.Format(
                         PiConstants.Messages.TuiBackendDiedTemplate,
                         PiConstants.Protocol.HostLogPrefix));
@@ -204,6 +228,15 @@ public sealed class TuiProcessSupervisor
                 }
 
                 await tuiExit;
+
+                Log(string.Format(
+                    PiConstants.Messages.SupervisorProcessExited,
+                    PiConstants.ProcessNames.Bun,
+                    tui.ExitCode));
+                Log(string.Format(
+                    PiConstants.Messages.SupervisorProcessExited,
+                    PiConstants.ProcessNames.Dotnet,
+                    service.HasExited ? service.ExitCode.ToString() : PiConstants.Protocol.UnknownBranch));
             }
             catch (OperationCanceledException)
             {
@@ -220,6 +253,7 @@ public sealed class TuiProcessSupervisor
         }
         catch (Exception ex) when (ex is Win32Exception or FileNotFoundException or DirectoryNotFoundException)
         {
+            Log(string.Format(PiConstants.Messages.SupervisorError, ex.Message));
             await Console.Error.WriteLineAsync(string.Format(
                 PiConstants.Messages.TuiRuntimeUnavailableTemplate,
                 PiConstants.Protocol.HostLogPrefix,
@@ -228,6 +262,8 @@ public sealed class TuiProcessSupervisor
         }
         finally
         {
+            Log(PiConstants.Messages.SupervisorStopping);
+
             if (tui is not null)
             {
                 KillTree(tui);
@@ -297,10 +333,18 @@ public sealed class TuiProcessSupervisor
         startInfo.Environment[PiConstants.Env.PiHostEndpoint] = endpointPath;
         startInfo.Environment[PiConstants.Env.PiServiceStdinShutdown] = PiConstants.Protocol.TrueValue;
 
+        Log(string.Format(
+            PiConstants.Messages.SupervisorServiceStarting,
+            startInfo.FileName,
+            string.Join(PiConstants.Protocol.Space, startInfo.ArgumentList),
+            startInfo.WorkingDirectory));
+
         var process = System.Diagnostics.Process.Start(startInfo)
             ?? throw new InvalidOperationException(string.Format(
                 PiConstants.Messages.CannotStartExecutableTemplate,
                 startInfo.FileName));
+
+        Log(string.Format(PiConstants.Messages.SupervisorServiceStarted, process.Id));
 
         process.OutputDataReceived += (_, args) => AppendServiceLog(args.Data);
         process.ErrorDataReceived += (_, args) => AppendServiceLog(args.Data);
@@ -341,6 +385,19 @@ public sealed class TuiProcessSupervisor
 
         // A TUI lê o endpoint e usa o transporte socket; sem isso, cai para stdio.
         startInfo.Environment[PiConstants.Env.PiHostEndpoint] = endpointPath;
+
+        // Diagnóstico da TUI ligado por padrão quando ela nasce do supervisor.
+        // Um PI_DEBUG explícito do usuário continua vencendo.
+        if (!startInfo.Environment.ContainsKey(PiConstants.Env.PiDebug))
+        {
+            startInfo.Environment[PiConstants.Env.PiDebug] = PiConstants.Protocol.TrueValue;
+        }
+
+        Log(string.Format(
+            PiConstants.Messages.SupervisorTuiStarting,
+            startInfo.FileName,
+            string.Join(PiConstants.Protocol.Space, startInfo.ArgumentList),
+            startInfo.WorkingDirectory));
 
         var tui = System.Diagnostics.Process.Start(startInfo)
             ?? throw new InvalidOperationException(string.Format(
@@ -407,12 +464,15 @@ public sealed class TuiProcessSupervisor
         return PiConstants.ProcessNames.Bun;
     }
 
-    private static async Task<HostEndpointInfo?> WaitForEndpointAsync(
+    private async Task<HostEndpointInfo?> WaitForEndpointAsync(
         System.Diagnostics.Process service,
         string endpointPath,
         CancellationToken cancellationToken)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(PiConstants.Timeouts.ServiceStartupSeconds);
+        var timeout = TimeSpan.FromSeconds(PiConstants.Timeouts.ServiceStartupSeconds);
+        var startedAt = Stopwatch.StartNew();
+        var lastProgress = Stopwatch.StartNew();
+        var deadline = DateTime.UtcNow.Add(timeout);
 
         while (DateTime.UtcNow < deadline)
         {
@@ -436,13 +496,23 @@ public sealed class TuiProcessSupervisor
                     : null;
             }
 
+            if (lastProgress.Elapsed >= TimeSpan.FromSeconds(1))
+            {
+                Log(string.Format(
+                    PiConstants.Messages.SupervisorEndpointWaiting,
+                    endpointPath,
+                    startedAt.ElapsedMilliseconds,
+                    (long)timeout.TotalMilliseconds));
+                lastProgress.Restart();
+            }
+
             await Task.Delay(PiConstants.Timeouts.PollMilliseconds, cancellationToken);
         }
 
         return null;
     }
 
-    private static async Task StopServiceAsync(
+    private async Task StopServiceAsync(
         System.Diagnostics.Process? service,
         bool ownsService,
         string endpointPath,
@@ -452,6 +522,11 @@ public sealed class TuiProcessSupervisor
         {
             return;
         }
+
+        Log(string.Format(
+            PiConstants.Messages.SupervisorStoppingService,
+            service.HasExited ? PiConstants.Protocol.UnknownBranch : service.Id.ToString(),
+            ownsService));
 
         if (ownsService && !service.HasExited)
         {
@@ -525,6 +600,13 @@ public sealed class TuiProcessSupervisor
         {
             // Diagnóstico do serviço é best-effort e nunca derruba a TUI.
         }
+    }
+
+    private void Log(string message)
+    {
+        DiagnosticsPaths.Append(
+            _supervisorLog,
+            string.Format(PiConstants.Messages.LogStartupStep, PiConstants.Messages.SupervisorStep, message));
     }
 
     private static async Task<int> ExecuteAsync(

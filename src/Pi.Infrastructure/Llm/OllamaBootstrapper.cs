@@ -16,14 +16,20 @@ public sealed class OllamaBootstrapper(
 {
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(PiConstants.Timeouts.ProbeSeconds);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(PiConstants.Timeouts.PollMilliseconds);
+    private static readonly TimeSpan ProgressInterval = TimeSpan.FromSeconds(1);
 
     private Process? _ownedProcess;
     private int _stopped;
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        if (!settings.AutoStart || !IsLocal(settings.BaseUrl))
+        var local = IsLocal(settings.BaseUrl);
+        if (!settings.AutoStart || !local)
         {
+            logger.LogInformation(
+                PiConstants.Messages.LogStartupSkipped,
+                settings.AutoStart,
+                local);
             return;
         }
 
@@ -34,9 +40,18 @@ public sealed class OllamaBootstrapper(
         }
 
         // Uma instância local pode estar apenas demorando a subir: nunca
-        // abrimos uma segunda enquanto essa ainda está viva.
-        if (HasLocalProcess())
+        // abrimos uma segunda enquanto essa ainda estiver viva.
+        var detected = FindLocalProcesses();
+        if (detected.Count > 0)
         {
+            foreach (var process in detected)
+            {
+                logger.LogInformation(
+                    PiConstants.Messages.LogOllamaDetectedProcess,
+                    SafeId(process),
+                    SafeExecutable(process));
+            }
+
             logger.LogInformation(PiConstants.Messages.LogOllamaLocalDetected, settings.BaseUrl);
             await WaitUntilReadyAsync(cancellationToken, null);
             return;
@@ -53,27 +68,34 @@ public sealed class OllamaBootstrapper(
         await WaitUntilReadyAsync(cancellationToken, _ownedProcess);
     }
 
-    private bool HasLocalProcess()
+    private IReadOnlyCollection<Process> FindLocalProcesses()
     {
         try
         {
-            return discovery.FindLocal().Count > 0;
+            return discovery.FindLocal();
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, PiConstants.Messages.LogOllamaProcessCheckFailure);
-            return false;
+            return [];
         }
     }
 
     private async Task WaitUntilReadyAsync(CancellationToken cancellationToken, Process? owned)
     {
+        var timeout = TimeSpan.FromSeconds(
+            Math.Max(PiConstants.Timeouts.MinimumSeconds, settings.StartupTimeoutSeconds));
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        limit.CancelAfter(TimeSpan.FromSeconds(
-            Math.Max(PiConstants.Timeouts.MinimumSeconds, settings.StartupTimeoutSeconds)));
+        limit.CancelAfter(timeout);
+
+        var startedAt = Stopwatch.StartNew();
+        var lastProgress = Stopwatch.StartNew();
+        var attempt = 0;
 
         while (!limit.IsCancellationRequested)
         {
+            attempt++;
+
             if (await IsReadyAsync(limit.Token))
             {
                 logger.LogInformation(PiConstants.Messages.LogOllamaReady, settings.BaseUrl);
@@ -86,6 +108,17 @@ public sealed class OllamaBootstrapper(
                 return;
             }
 
+            if (lastProgress.Elapsed >= ProgressInterval)
+            {
+                logger.LogInformation(
+                    PiConstants.Messages.LogOllamaProbe,
+                    settings.BaseUrl,
+                    attempt,
+                    startedAt.ElapsedMilliseconds,
+                    (long)timeout.TotalMilliseconds);
+                lastProgress.Restart();
+            }
+
             try
             {
                 await Task.Delay(PollInterval, limit.Token);
@@ -96,12 +129,44 @@ public sealed class OllamaBootstrapper(
             }
         }
 
-        if (!cancellationToken.IsCancellationRequested)
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        logger.LogWarning(
+            PiConstants.Messages.LogOllamaStartupTimeout,
+            settings.BaseUrl,
+            settings.StartupTimeoutSeconds);
+        CleanupAfterTimeout(owned);
+    }
+
+    // Um Ollama iniciado pelo Pi que não abriu a porta não deve ficar vivo:
+    // na próxima execução ele seria detectado como "local" e bloquearia a subida.
+    private void CleanupAfterTimeout(Process? owned)
+    {
+        if (owned is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (owned.HasExited)
+            {
+                return;
+            }
+
+            logger.LogWarning(PiConstants.Messages.LogOllamaTimeoutCleanup, owned.Id);
+            owned.Kill(entireProcessTree: true);
+            owned.WaitForExit(PiConstants.Timeouts.KillWaitMilliseconds);
+        }
+        catch (Exception ex)
         {
             logger.LogWarning(
-                PiConstants.Messages.LogOllamaStartupTimeout,
-                settings.BaseUrl,
-                settings.StartupTimeoutSeconds);
+                ex,
+                PiConstants.Messages.LogOllamaTimeoutCleanupFailure,
+                SafeId(owned));
         }
     }
 
@@ -121,6 +186,7 @@ public sealed class OllamaBootstrapper(
         try
         {
             if (process.HasExited) return;
+            logger.LogInformation(PiConstants.Messages.LogOllamaStopping, process.Id);
             process.Kill(entireProcessTree: true);
             process.WaitForExit(PiConstants.Timeouts.KillWaitMilliseconds);
         }
@@ -144,9 +210,49 @@ public sealed class OllamaBootstrapper(
 
             return response is not null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        catch (HttpRequestException ex)
+        {
+            logger.LogDebug(
+                PiConstants.Messages.LogOllamaProbeFailure,
+                settings.BaseUrl,
+                ex.Message);
+            return false;
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogDebug(
+                PiConstants.Messages.LogOllamaProbeFailure,
+                settings.BaseUrl,
+                ex.Message);
+            return false;
+        }
+        catch (OperationCanceledException)
         {
             return false;
+        }
+    }
+
+    private static int SafeId(Process process)
+    {
+        try
+        {
+            return process.Id;
+        }
+        catch (InvalidOperationException)
+        {
+            return 0;
+        }
+    }
+
+    private static string SafeExecutable(Process process)
+    {
+        try
+        {
+            return process.MainModule?.FileName ?? PiConstants.ProcessNames.Ollama;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return PiConstants.ProcessNames.Ollama;
         }
     }
 

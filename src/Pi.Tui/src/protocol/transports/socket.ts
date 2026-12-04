@@ -42,6 +42,12 @@ export class SocketTransport implements Transport {
   start(): void {
     if (this.socket) return
 
+    this.logger.log(TEXT.logs.socketConnecting, {
+      host: this.endpoint.host,
+      port: this.endpoint.port,
+      pid: this.endpoint.pid
+    })
+
     const socket = createConnection({ host: this.endpoint.host, port: this.endpoint.port })
     this.socket = socket
     socket.setEncoding(PROTOCOL.io.encoding)
@@ -58,8 +64,13 @@ export class SocketTransport implements Transport {
 
     socket.on(PROTOCOL.io.data, (chunk: string) => this.reader.push(chunk))
     socket.on(PROTOCOL.io.error, (error: Error) => this.handleError(error))
-    socket.on(PROTOCOL.io.close, () => {
+    socket.on(PROTOCOL.io.close, (hadError: boolean) => {
       this.connected = false
+      this.logger.log(TEXT.logs.socketClosed, {
+        pid: this.endpoint.pid,
+        hadError,
+        deliberate: this.disposed
+      })
       // Um close fora do dispose é falha do serviço: a TUI deve mostrar erro,
       // não um encerramento normal.
       if (!this.disposed) this.handlers.onExit(1, this.stderrTail)

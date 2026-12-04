@@ -147,6 +147,7 @@ public static partial class PiConstants
         public const string InspectorFlagPrefix = "--inspect=";
         public const string HostLogPrefix = "[PiCode] ";
         public const string UnknownBranch = "—";
+        public const string NotSetValue = "<não definido>";
         public const string AttemptsSeparator = "; ";
         public const char LineFeed = '\n';
         public const char CarriageReturn = '\r';

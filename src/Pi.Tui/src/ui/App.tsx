@@ -66,6 +66,7 @@ import { InputBar } from "./InputBar"
 import { SessionOpenModal } from "./SessionOpenModal"
 import { StatusBar } from "./StatusBar"
 import { TabBar } from "./TabBar"
+import { getFileLogger } from "../telemetry/fileLogger"
 
 export interface KeyPress {
   readonly ctrl: boolean
@@ -519,7 +520,8 @@ export function App() {
       }
     },
     onSessionDeleted: sessionId => removeTab(sessionId),
-    onSigint: () => handleCtrlC()
+    onSigint: () => handleCtrlC(),
+    logger: getFileLogger()
   })
   controller.useSession(initialDraftId, storeForSession(initialDraftId))
 

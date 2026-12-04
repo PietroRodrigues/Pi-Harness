@@ -50,7 +50,13 @@ export class FileLogger {
     if (!enabled) return
 
     mkdirSync(logDir, { recursive: true })
-    this.log(TEXT.logs.sessionStarted, { pid: process.pid, cwd: process.cwd() })
+    this.log(TEXT.logs.tuiBoot, {
+      pid: process.pid,
+      cwd: process.cwd(),
+      endpoint: process.env[ENV.hostEndpoint] ?? TEXT.common.empty,
+      workspace: process.env[ENV.workspace] ?? TEXT.common.empty,
+      debug: this.enabled
+    })
 
     process.on(COMMANDS.nodeEvents.uncaughtException, error => {
       this.log(TEXT.logs.uncaughtException, { message: error.message, stack: error.stack })

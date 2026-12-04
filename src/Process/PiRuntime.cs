@@ -1,7 +1,9 @@
 // Ponto único de composição do processo. O mesmo PiRuntime atende os três
 // modos: supervisão da TUI, serviço local (--serve) e ponte stdio.
+using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Pi.Contracts.Constants;
 using Pi.Core.Abstractions;
 using Pi.Core.Engine;
@@ -46,6 +48,12 @@ public sealed class PiRuntime(CliArguments cli)
 
         using var host = builder.Build();
 
+        var logger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger<PiRuntime>();
+        var startup = Stopwatch.StartNew();
+
+        LogResolvedConfiguration(logger, configuration, cli.Mode.ToString());
+        logger.LogInformation(LogStartupStep, StartupStepHost, StartupHostBuilt);
+
         var bootstrapper = host.Services.GetRequiredService<OllamaBootstrapper>();
         var router = host.Services.GetRequiredService<CommandRouter>();
         var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
@@ -66,12 +74,15 @@ public sealed class PiRuntime(CliArguments cli)
 
         // Inicia o Ollama em segundo plano. O servidor continua aceitando a TUI
         // enquanto o provider local é preparado.
+        logger.LogInformation(LogStartupStep, StartupStepOllama, StartupOllamaStarting);
         var ollamaStartup = bootstrapper.StartAsync(cancellationToken);
 
         try
         {
             if (server is not null)
             {
+                logger.LogInformation(LogStartupStep, StartupStepServer, StartupServerStarting);
+
                 try
                 {
                     await server.StartAsync(cancellationToken);
@@ -83,6 +94,15 @@ public sealed class PiRuntime(CliArguments cli)
                     return 0;
                 }
 
+                logger.LogInformation(
+                    LogStartupStep,
+                    StartupStepServer,
+                    string.Format(
+                        StartupServerStartedTemplate,
+                        configuration.Service.Host,
+                        server.Port,
+                        configuration.Service.EndpointPath));
+
                 await Console.Error.WriteLineAsync(string.Format(
                     PiConstants.Messages.ServiceStartedTemplate,
                     PiConstants.Protocol.HostLogPrefix,
@@ -91,8 +111,10 @@ public sealed class PiRuntime(CliArguments cli)
                     configuration.Service.EndpointPath));
             }
 
+            logger.LogInformation(LogStartupStep, StartupStepHost, StartupHostStarting);
             await host.StartAsync(cancellationToken);
             hostStarted = true;
+            logger.LogInformation(LogStartupStep, StartupStepHost, StartupHostStarted);
 
             // Publicar endpoint não basta: inicie logo o loop de aceitação para a
             // TUI receber seu snapshot mesmo durante o bootstrap do Ollama.
@@ -104,18 +126,41 @@ public sealed class PiRuntime(CliArguments cli)
                 Environment.GetEnvironmentVariable(PiConstants.Env.PiServiceStdinShutdown) ==
                 PiConstants.Protocol.TrueValue)
             {
+                logger.LogInformation(
+                    LogStartupStep,
+                    StartupStepHost,
+                    StartupStdinMonitorEnabled);
                 _ = MonitorStdinShutdownAsync(lifetime);
             }
 
             // Garante que o Ollama está pronto antes de aceitar requisições.
+            var ollamaClock = Stopwatch.StartNew();
             await ollamaStartup;
+            ollamaClock.Stop();
+            logger.LogInformation(
+                LogStartupStep,
+                StartupStepOllama,
+                string.Format(StartupOllamaFinished, ollamaClock.ElapsedMilliseconds));
 
             // Depois de garantir o servidor, consulta o num_ctx real do modelo;
             // falha é silenciosa.
+            logger.LogInformation(
+                LogStartupStep,
+                StartupStepContext,
+                string.Format(StartupContextDetecting, configuration.Ollama.Model));
             var detectedContext = await host.Services.GetRequiredService<ILlmProvider>()
                 .GetContextWindowAsync(CancellationToken.None);
             host.Services.GetRequiredService<ContextBudgetManager>()
                 .SetModelContextLimit(detectedContext);
+            logger.LogInformation(
+                LogStartupStep,
+                StartupStepContext,
+                string.Format(
+                    StartupContextDetected,
+                    detectedContext?.ToString() ?? StartupContextUnknown));
+
+            logger.LogInformation(LogStartupStep, StartupStepHost, StartupEnteringLoop);
+            logger.LogInformation(LogStartupComplete, startup.ElapsedMilliseconds);
 
             if (server is not null)
             {
@@ -131,6 +176,8 @@ public sealed class PiRuntime(CliArguments cli)
         finally
         {
             Console.CancelKeyPress -= onCancel;
+
+            logger.LogInformation(LogStartupStep, StartupStepShutdown, StartupShutdownStarting);
 
             var shutdown = new ShutdownSequence(
                 (ShutdownStepDrain, router.DrainAsync),
@@ -159,10 +206,54 @@ public sealed class PiRuntime(CliArguments cli)
                     PiConstants.Protocol.HostLogPrefix,
                     step,
                     ex.Message)));
+
+            logger.LogInformation(LogStartupStep, StartupStepShutdown, StartupShutdownFinished);
         }
 
         return 0;
     }
+
+    private static void LogResolvedConfiguration(
+        ILogger logger,
+        HostConfiguration configuration,
+        string mode)
+    {
+        logger.LogInformation(
+            LogStartupSummary,
+            mode,
+            configuration.Workspace,
+            configuration.LogPath,
+            configuration.Ollama.BaseUrl,
+            configuration.Ollama.AutoStart,
+            configuration.Ollama.StopOnExit,
+            ExecutableLabel(configuration.Ollama.ExecutablePath),
+            configuration.Ollama.Model,
+            configuration.Service.EndpointPath);
+
+        logger.LogInformation(
+            LogStartupEnvironment,
+            Display(PiConstants.Env.OllamaHost),
+            Display(PiConstants.Env.OllamaModels),
+            Display(PiConstants.Env.OllamaBaseUrl),
+            Display(PiConstants.Env.OllamaExecutable),
+            Display(PiConstants.Env.PiModel),
+            Display(PiConstants.Env.PiHostEndpoint),
+            Display(PiConstants.Env.PiServiceStdinShutdown),
+            Display(PiConstants.Env.PiDebug));
+    }
+
+    private static string Display(string name)
+    {
+        var value = Environment.GetEnvironmentVariable(name);
+        return string.IsNullOrWhiteSpace(value)
+            ? PiConstants.Protocol.NotSetValue
+            : value;
+    }
+
+    private static string ExecutableLabel(string? configured) =>
+        string.IsNullOrWhiteSpace(configured)
+            ? PiConstants.ProcessNames.Ollama
+            : configured.Trim();
 
     // EOF no stdin redirecionado pelo supervisor encerra o serviço sem endpoint preso.
     private static async Task MonitorStdinShutdownAsync(IHostApplicationLifetime lifetime)

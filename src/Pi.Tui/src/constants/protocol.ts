@@ -37,6 +37,10 @@ export const PROTOCOL = {
     loopbackName: "localhost",
     loopbackIpv4Prefix: "127."
   },
+  transports: {
+    socket: "socket",
+    stdio: "stdio"
+  },
   io: {
     encoding: "utf8",
     newline: "\n",

@@ -100,15 +100,31 @@ export function selectTransport(
   options: TopologyOptions = {}
 ): Transport {
   const endpointPath = resolveEndpointPath(options)
+
+  logger.log(TEXT.logs.endpointResolved, {
+    path: endpointPath,
+    exists: existsSync(endpointPath)
+  })
+
   const endpoint = readHostEndpoint(endpointPath, logger)
 
   if (endpoint) {
+    logger.log(TEXT.logs.transportSelected, {
+      transport: PROTOCOL.transports.socket,
+      host: endpoint.host,
+      port: endpoint.port,
+      pid: endpoint.pid
+    })
     return new SocketTransport(handlers, logger, endpoint, {
       onUnavailable: options.onSocketUnavailable,
       onConnected: options.onSocketConnected
     })
   }
 
+  logger.log(TEXT.logs.transportSelected, {
+    transport: PROTOCOL.transports.stdio,
+    endpoint: endpointPath
+  })
   logger.log(TEXT.logs.stdioSelected, { endpoint: endpointPath })
   return new StdioTransport(handlers, logger, options.stdioFactory)
 }

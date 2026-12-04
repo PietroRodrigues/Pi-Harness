@@ -67,6 +67,8 @@ public static partial class PiConstants
         public const string DebugFolderName = "debug";
         public const string HostLogFileName = "pi-host.log";
         public const string ServiceLogFileName = "pi-service.log";
+        public const string SupervisorLogFileName = "pi-supervisor.log";
+        public const string OllamaLogFileName = "ollama.log";
         public const string HarnessDllFileName = "PiCode.dll";
         public const string HarnessFolderName = ".pi-harness";
         public const string RuntimeFolderName = "runtime";
@@ -110,6 +112,8 @@ public static partial class PiConstants
     public static class Env
     {
         public const string OllamaBaseUrl = "OLLAMA_BASE_URL";
+        public const string OllamaHost = "OLLAMA_HOST";
+        public const string OllamaModels = "OLLAMA_MODELS";
         public const string PiModel = "PI_MODEL";
         public const string OllamaExecutable = "OLLAMA_EXECUTABLE";
         public const string OllamaAutoStart = "OLLAMA_AUTO_START";
