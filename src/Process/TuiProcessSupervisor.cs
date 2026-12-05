@@ -378,8 +378,13 @@ public sealed class TuiProcessSupervisor
             arguments.Add($"{PiConstants.Protocol.InspectorFlagPrefix}{inspect.Trim()}");
         }
 
+        // Modo distribuição: prefere dist/index.js pré-compilado quando existe.
+        // Evita bun install automático e garante execução imediata.
+        var distEntryPoint = Path.Combine(_tuiDirectory, "dist", "index.js");
+        var useDist = File.Exists(distEntryPoint);
+
         arguments.Add(PiConstants.Commands.BunRun);
-        arguments.Add(PiConstants.Paths.TuiEntryPoint);
+        arguments.Add(useDist ? Path.Combine("dist", "index.js") : PiConstants.Paths.TuiEntryPoint);
 
         var startInfo = new ProcessStartInfo(ResolveBunExecutable())
         {
