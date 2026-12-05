@@ -1,6 +1,10 @@
 // View raiz + controlador da TUI. A TUI é dona do terminal e usa o host local
 // quando disponível, com fallback para o backend em stdio.
-import type { InputRenderable } from "@opentui/core"
+import {
+  createHostClipboard,
+  type HostClipboardService,
+  type InputRenderable
+} from "@opentui/core"
 import { useKeyboard, useRenderer } from "@opentui/solid"
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"
 import {
@@ -52,7 +56,7 @@ import {
   type CommandInputResult
 } from "./commandInput"
 import { ApprovalModal } from "./ApprovalModal"
-import { copyTextToClipboard } from "./clipboard"
+import { copyTextToClipboard, writeWindowsClipboard } from "./clipboard"
 import { ChatView } from "./ChatView"
 import { ctrlCAction, isExitCommand } from "./ctrlC"
 import { CommandMenu } from "./CommandMenu"
@@ -535,6 +539,45 @@ export function App() {
     noticeTimer = setTimeout(() => setCopyNotice(TEXT.common.empty), TIME.noticeDurationMs)
   }
 
+  // Copiar precisa de confirmação real: o clipboard nativo do host informa se
+  // a escrita aconteceu; OSC 52 só entra quando o terminal declara suporte.
+  let hostClipboard: HostClipboardService | undefined
+
+  const writeHostClipboard = async (text: string): Promise<boolean> => {
+    try {
+      hostClipboard ??= createHostClipboard({ timeoutMs: TIME.clipboardTimeoutMs })
+      const result = await hostClipboard.writeText(text)
+      return result.status === "written"
+    } catch {
+      return false
+    }
+  }
+
+  const writeClipboard = (text: string): Promise<boolean> =>
+    copyTextToClipboard(text, {
+      platform: () => process.platform,
+      nativeWrite: async value => {
+        if (await writeHostClipboard(value)) return true
+        return process.platform === COMMANDS.platforms.windows
+          ? writeWindowsClipboard(value)
+          : false
+      },
+      osc52: value => {
+        try {
+          return renderer.copyToClipboardOSC52(value)
+        } catch {
+          return false
+        }
+      },
+      osc52Supported: () => {
+        try {
+          return renderer.capabilities?.osc52_support === "supported"
+        } catch {
+          return false
+        }
+      }
+    })
+
   // Abas de sessão: cada aba mantém seu store; drafts só são persistidos no primeiro prompt.
   const [sessionModalOpen, setSessionModalOpen] = createSignal(false)
   const [sessionQuery, setSessionQuery] = createSignal<string>(TEXT.common.empty)
@@ -581,11 +624,13 @@ export function App() {
     return state
   }
 
-  const selectSession = (sessionId: string, state: SessionTabsState) => {
+  const selectSession = (sessionId: string, _state: SessionTabsState) => {
     const targetStore = storeForSession(sessionId)
     controller.useSession(sessionId, targetStore)
+    // Drafts também recebem snapshot: o backend cria a sessão em memória para
+    // IDs ainda não persistidos e publica modelo/agente/cwd. Sem isso, uma aba
+    // nova fica presa em "conectando…" e sem metadados.
     if (
-      !state.drafts.includes(sessionId) &&
       targetStore.session().session !== sessionId &&
       targetStore.state().awaitingSnapshot &&
       targetStore.messages().length === LIMITS.zero &&
@@ -670,16 +715,7 @@ export function App() {
       return
     }
 
-    void copyTextToClipboard(sessionId, {
-      platform: () => process.platform,
-      osc52: value => {
-        try {
-          return renderer.copyToClipboardOSC52(value)
-        } catch {
-          return false
-        }
-      }
-    }).then(copied => {
+    void writeClipboard(sessionId).then(copied => {
       showNotice(copied ? TEXT.notices.copied : TEXT.notices.copyFailed)
     })
   }
@@ -797,16 +833,7 @@ export function App() {
 
     if (action === COMMANDS.ctrlC.copy) {
       const text = screenText.trim().length > 0 ? screenText : inputText
-      void copyTextToClipboard(text, {
-        platform: () => process.platform,
-        osc52: value => {
-          try {
-            return renderer.copyToClipboardOSC52(value)
-          } catch {
-            return false
-          }
-        }
-      }).then(copied => {
+      void writeClipboard(text).then(copied => {
         showNotice(copied ? TEXT.notices.copied : TEXT.notices.copyFailed)
         if (copied) {
           try {
@@ -942,9 +969,13 @@ export function App() {
   onMount(() => {
     controller.start()
     controller.listSessions()
+    // O draft inicial também precisa de snapshot: é o que preenche
+    // modelo/agente e encerra o "conectando…" sem depender da lista.
+    selectSession(initialDraftId, tabs())
   })
   onCleanup(() => {
     if (noticeTimer) clearTimeout(noticeTimer)
+    void hostClipboard?.dispose()
     controller.dispose()
   })
 

@@ -118,6 +118,12 @@ function appendActivity(
   }
 }
 
+// Ocioso = nenhum turno ativo e nenhum turno aguardando desfecho. Nesse estado
+// o rodapé não pode continuar exibindo um rótulo de atividade antigo.
+function isIdle(state: Pick<SessionState, "activeCorrelationId" | "awaitingDone">): boolean {
+  return state.activeCorrelationId === undefined && state.awaitingDone.length === LIMITS.zero
+}
+
 function finish(
   state: SessionState,
   correlationId: string,
@@ -145,6 +151,7 @@ function finish(
   const awaitingDone = state.awaitingDone.filter(item => item !== correlationId)
   const activeCorrelationId =
     state.activeCorrelationId === correlationId ? undefined : state.activeCorrelationId
+  const idle = activeCorrelationId === undefined && awaitingDone.length === LIMITS.zero
 
   return {
     ...state,
@@ -153,7 +160,10 @@ function finish(
     activeCorrelationId,
     cancelled: state.cancelled.filter(item => item !== correlationId),
     pendingToolRequest: undefined,
-    status: cancelled ? STATUSES.cancelled : state.status,
+    // "Cancelado" fica no marcador da mensagem; o rodapé volta a "pronto".
+    // Um erro que encerrou o turno continua visível no rodapé até a próxima ação.
+    status:
+      idle && state.status !== STATUSES.error ? STATUSES.ready : state.status,
     jump: activeCorrelationId === undefined ? state.jump : state.jump
   }
 }
@@ -205,7 +215,9 @@ function reduceEvent(state: SessionState, event: EventEnvelope): SessionState {
           branch: snapshot.branch
         },
         context: snapshot.context,
-        status: state.status === STATUSES.connecting ? STATUSES.ready : state.status
+        // O snapshot chega ao abrir/trocar de sessão; sem turno ativo, o
+        // carregamento terminou, mesmo que o status anterior fosse error.
+        status: isIdle(state) ? STATUSES.ready : state.status
       }
     }
 
@@ -288,10 +300,9 @@ function reduceEvent(state: SessionState, event: EventEnvelope): SessionState {
       return {
         ...state,
         sessions: [...event.payload.sessions],
-        status:
-          state.status === STATUSES.connecting || state.status === STATUSES.loadingSession
-            ? STATUSES.ready
-            : state.status
+        // Uma listagem pode chegar no meio de um turno (ex.: abrir /sessao);
+        // nesse caso o status da atividade é preservado.
+        status: isIdle(state) ? STATUSES.ready : state.status
       }
 
     case PROTOCOL.eventTypes.errorEvent: {

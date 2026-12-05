@@ -157,6 +157,26 @@ dotnet run --project src/PiCode.csproj
 - O backend reaproveita um Ollama já aberto e só inicia `ollama serve` quando não há instância respondendo (`OLLAMA_AUTO_START=1`).
 - Eventos de um mesmo `correlationId` chegam em ordem; turnos diferentes podem intercalar, mas o agente executa um por vez.
 
+## Debug no VS Code
+
+As configurações em `.vscode/launch.json` abrem a sessão em uma **janela de terminal externa** (`"console": "externalTerminal"`), deixando o terminal integrado do VS Code livre:
+
+| Configuração (F5) | O que abre |
+|---|---|
+| **PiCode (Supervise)** | Janela externa com o supervisor, o serviço (`--serve`) e a TUI. |
+| **PiCode (Serve)** | Apenas o serviço NDJSON em loopback. |
+| **Pi.Tui (Attach)** | Apenas a TUI, conectada a um `PI_HOST_ENDPOINT` já publicado. |
+| **PiCode Full Stack** | Compound: serviço e TUI em janelas separadas. |
+
+- O `preLaunchTask` (`debug-prep`) compila e instala a TUI antes; breakpoints no backend continuam funcionando.
+- `Shift+F5` encerra a árvore de processos (Job Object do Windows) junto com a janela.
+- Logs continuam em `artifacts/debug/`; a janela usa o terminal padrão do sistema (no Windows 11, prefira o Windows Terminal configurado como padrão).
+
+## Solução de problemas
+
+- **Acentos ou emoji aparecem como quadrado com “?”:** o Bun já coloca o console em UTF-8; o que falta é cobertura da fonte do terminal. Use o Windows Terminal (ou uma fonte com Cascadia/Nerd Font) para emojis; as marcas internas da interface (`+`, `x`, `*`) já usam ASCII para funcionar em terminais legados.
+- **Ctrl+C não copia:** a TUI escreve no clipboard nativo do host e só mostra “Copiado!” quando a escrita é confirmada. Em sessão remota, o OSC 52 só é tentado quando o terminal declara suporte.
+
 ## Persistência estruturada
 
 Cada sessão tem seu próprio diretório em `.pi-harness/sessions/<id>/`:

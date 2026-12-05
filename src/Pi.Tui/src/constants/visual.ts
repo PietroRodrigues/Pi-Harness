@@ -18,14 +18,17 @@ export const COLORS = {
 
 // Origem: glifos usados nos indicadores
 // Finalidade: marcadores, setas e frames de pensamento.
+// check/cross/gear ficam em ASCII porque ✓, ✗ e ⚙ não existem em várias
+// fontes monoespaçadas do Windows (viram quadrado com "?"). Os demais são
+// formas largamente cobertas por Consolas/Cascadia.
 export const GLYPHS = {
   thinBar: "▏",
   inputBar: "▎",
   userBar: "▎",
   streamCursor: "▌",
-  check: "✓",
-  cross: "✗",
-  gear: "⚙",
+  check: "+",
+  cross: "x",
+  gear: "*",
   play: "▶",
   dot: "●",
   emDash: "—",

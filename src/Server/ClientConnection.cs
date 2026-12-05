@@ -81,7 +81,7 @@ public sealed class ClientConnection : IDisposable
     }
 }
 
-/// <summary>Atende uma conexão: anexa o cliente ao sink, publica o snapshot e lê comandos.</summary>
+/// <summary>Atende uma conexão: anexa o cliente ao sink e lê comandos. O snapshot é solicitado pelo cliente via session_switch.</summary>
 public sealed class ClientSession(
     ClientEventSink sink,
     CommandRouter router,

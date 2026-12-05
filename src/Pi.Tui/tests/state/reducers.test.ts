@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test"
-import { PROTOCOL } from "../../src/constants"
+import { PROTOCOL, STATUSES } from "../../src/constants"
 import { createEnvelope, type EventEnvelope } from "../../src/protocol/schema"
 import { initialSessionState, reduceSession, type SessionState } from "../../src/state/reducers"
 
@@ -49,6 +49,7 @@ describe("redutor da sessão", () => {
     expect(state.messages[1].streaming).toBe(false)
     expect(state.activeCorrelationId).toBeUndefined()
     expect(state.awaitingDone).not.toContain("r1")
+    expect(state.status).toBe(STATUSES.ready)
   })
 
   it("ignora deltas após cancelar, mas fecha a bolha no final", () => {
@@ -73,6 +74,8 @@ describe("redutor da sessão", () => {
 
     expect(assistantText(state, "r1")).toBe("[cancelado]")
     expect(state.activeCorrelationId).toBeUndefined()
+    // O cancelamento fica na mensagem; o rodapé não fica preso em "cancelado".
+    expect(state.status).toBe(STATUSES.ready)
   })
 
   it("registra pedido de aprovação e limpa após a decisão", () => {
@@ -125,6 +128,34 @@ describe("redutor da sessão", () => {
     expect(state.session.model).toBe("qwen3.8-2b-local")
     expect(state.context.used).toBe(10)
     expect(state.awaitingSnapshot).toBe(false)
+    expect(state.status).toBe(STATUSES.ready)
+  })
+
+  it("não sobrescreve o status do turno quando o snapshot chega durante a geração", () => {
+    let state = reduceSession(initialSessionState, {
+      kind: "submit",
+      correlationId: "r1",
+      text: "oi"
+    })
+
+    state = reduceSession(state, {
+      kind: "event",
+      event: event(PROTOCOL.eventTypes.sessionSnapshot, {
+        session: {
+          id: "sessao-1",
+          model: "qwen3.8-2b-local",
+          agent: "geral",
+          cwd: "C:/projeto",
+          branch: "main",
+          messages: [],
+          context: { used: 5, limit: 32768, percent: 1 },
+          updatedAt: "2026-01-01T00:00:00Z"
+        }
+      })
+    })
+
+    expect(state.status).toBe(STATUSES.thinking)
+    expect(state.activeCorrelationId).toBe("r1")
   })
 
   it("transforma erro em mensagem de sistema e fecha o turno ativo", () => {
@@ -160,6 +191,7 @@ describe("redutor da sessão", () => {
     expect(state.awaitingSnapshot).toBe(true)
     expect(state.activeCorrelationId).toBeUndefined()
     expect(state.session.session).toBe("nova")
+    expect(state.status).toBe(STATUSES.loadingSession)
 
     state = reduceSession(state, {
       kind: "event",
@@ -179,6 +211,8 @@ describe("redutor da sessão", () => {
 
     expect(state.messages.map(message => message.text)).toEqual(["nova"])
     expect(state.awaitingSnapshot).toBe(false)
+    // A troca termina em "pronto"; antes ficava presa em "carregando sessão…".
+    expect(state.status).toBe(STATUSES.ready)
   })
 
   it("ignora o final de um turno antigo depois da troca de sessão", () => {
@@ -275,5 +309,21 @@ describe("redutor da sessão", () => {
     })
 
     expect(state.sessions).toEqual([metadata])
+    expect(state.status).toBe(STATUSES.ready)
+  })
+
+  it("preserva o status do turno quando a lista de sessões chega no meio da geração", () => {
+    let state = reduceSession(initialSessionState, {
+      kind: "submit",
+      correlationId: "r1",
+      text: "oi"
+    })
+
+    state = reduceSession(state, {
+      kind: "event",
+      event: event(PROTOCOL.eventTypes.sessionListResult, { sessions: [] }, "lista-1")
+    })
+
+    expect(state.status).toBe(STATUSES.thinking)
   })
 })

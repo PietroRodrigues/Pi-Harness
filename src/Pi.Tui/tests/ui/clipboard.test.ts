@@ -10,24 +10,14 @@ function deps(overrides: Partial<ClipboardDeps> = {}): ClipboardDeps {
 }
 
 describe("cópia da seleção", () => {
-  it("usa OSC 52 quando disponível e não chama o fallback", async () => {
-    let nativeCalled = false
-    const copied = await copyTextToClipboard("geral · qwen", deps({
-      osc52: text => text.includes("qwen"),
-      nativeWrite: async () => {
-        nativeCalled = true
-        return true
-      }
-    }))
-
-    expect(copied).toBe(true)
-    expect(nativeCalled).toBe(false)
-  })
-
-  it("cai para o backend nativo quando OSC 52 falha", async () => {
+  it("prefere o backend nativo e não chama OSC 52", async () => {
+    let oscCalls = 0
     let written = ""
-    const copied = await copyTextToClipboard("seleção", deps({
-      osc52: () => false,
+    const copied = await copyTextToClipboard("geral · qwen", deps({
+      osc52: () => {
+        oscCalls += 1
+        return true
+      },
       nativeWrite: async text => {
         written = text
         return true
@@ -35,26 +25,30 @@ describe("cópia da seleção", () => {
     }))
 
     expect(copied).toBe(true)
-    expect(written).toBe("seleção")
+    expect(written).toBe("geral · qwen")
+    expect(oscCalls).toBe(0)
   })
 
-  it("não lança se todos os backends falharem", async () => {
-    const copied = await copyTextToClipboard("texto", deps({
-      platform: () => "win32",
+  it("cai para OSC 52 quando o nativo falha e o terminal declara suporte", async () => {
+    let oscCalls = 0
+    const copied = await copyTextToClipboard("seleção", deps({
+      nativeWrite: async () => false,
+      osc52Supported: () => true,
       osc52: () => {
-        throw new Error("sem OSC 52")
-      },
-      nativeWrite: async () => {
-        throw new Error("sem clipboard")
+        oscCalls += 1
+        return true
       }
     }))
 
-    expect(copied).toBe(false)
+    expect(copied).toBe(true)
+    expect(oscCalls).toBe(1)
   })
 
-  it("ignora texto vazio", async () => {
+  it("não trata OSC 52 como sucesso quando o suporte é desconhecido", async () => {
     let oscCalls = 0
-    const copied = await copyTextToClipboard("   ", deps({
+    const copied = await copyTextToClipboard("seleção", deps({
+      nativeWrite: async () => false,
+      osc52Supported: () => false,
       osc52: () => {
         oscCalls += 1
         return true
@@ -63,5 +57,36 @@ describe("cópia da seleção", () => {
 
     expect(copied).toBe(false)
     expect(oscCalls).toBe(0)
+  })
+
+  it("não lança se todos os backends falharem", async () => {
+    const copied = await copyTextToClipboard("texto", deps({
+      nativeWrite: async () => {
+        throw new Error("sem clipboard")
+      },
+      osc52Supported: () => true,
+      osc52: () => {
+        throw new Error("sem OSC 52")
+      }
+    }))
+
+    expect(copied).toBe(false)
+  })
+
+  it("ignora texto vazio", async () => {
+    let calls = 0
+    const copied = await copyTextToClipboard("   ", deps({
+      osc52: () => {
+        calls += 1
+        return true
+      },
+      nativeWrite: async () => {
+        calls += 1
+        return true
+      }
+    }))
+
+    expect(copied).toBe(false)
+    expect(calls).toBe(0)
   })
 })

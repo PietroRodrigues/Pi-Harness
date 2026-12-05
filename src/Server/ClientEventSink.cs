@@ -1,5 +1,6 @@
 // Saída de eventos do serviço local: entrega ao cliente conectado e descarta
-// quando não há ninguém anexado. Ao conectar, o snapshot é republicado.
+// quando não há ninguém anexado. O cliente solicita o snapshot inicial com
+// session_switch; o sink não o republica sozinho na conexão.
 using Microsoft.Extensions.Logging;
 using Pi.Contracts.Constants;
 using Pi.Core.Abstractions;
@@ -62,7 +63,8 @@ public sealed class ClientEventSink(ILogger<ClientEventSink> logger) : IEventSin
             }
             catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
             {
-                // O cliente sumiu no meio da escrita: o próximo attach recebe o snapshot.
+                // O cliente sumiu no meio da escrita: o próximo attach precisa
+                // solicitar o snapshot com session_switch.
                 logger.LogWarning(ex, PiConstants.Messages.LogServiceEventFailure);
                 _writer = null;
             }
